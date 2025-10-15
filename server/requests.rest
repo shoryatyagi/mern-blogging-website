@@ -1,0 +1,10 @@
+POST http://localhost:3000/signin
+
+# Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjY3NzE0YzVhYzIwODA1NzdjZTY1OTY0OSIsImlhdCI6MTczNTQ3ODQ0OH0.qjppOEkGkQPTlTx7CQxys4zh_2aG0infAXPCfnz2p1k
+Content-Type: application/json
+
+
+{
+   "email":"tyagishorya67@gmail.com",
+   "password":"Hello3"
+}
