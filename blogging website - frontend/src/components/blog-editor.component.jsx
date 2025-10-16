@@ -185,8 +185,8 @@ const BlogEditor = () => {
         </p>
 
         <div className="flex gap-4 ml-auto">
-          <button 
-            className="btn-light py-2 flex items-center gap-2" 
+          <button
+            className="btn-light py-2 flex items-center gap-2"
             onClick={() => setShowAIWriter(true)}
           >
             <i className="fi fi-rr-magic-wand"></i>
