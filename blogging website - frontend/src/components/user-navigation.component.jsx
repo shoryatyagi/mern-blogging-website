@@ -4,53 +4,73 @@ import { Link } from "react-router-dom";
 import { UserContext } from "../App";
 import { removeFromSession } from "../common/session";
 
-const UserNavigationPanel = () => {
+const UserNavigationPanel = ({ setUserNavPanel }) => {
+  const {
+    userAuth: { username },
+    setUserAuth,
+  } = useContext(UserContext);
 
-    const { userAuth: { username }, setUserAuth } = useContext(UserContext);
+  const signOutUser = () => {
+    removeFromSession("user");
+    setUserAuth({ access_token: null });
+    setUserNavPanel(false);
+  };
 
-    const signOutUser= () => {
-        removeFromSession("user");
-        setUserAuth({ access_token: null })
-    }
+  const handleLinkClick = () => {
+    setUserNavPanel(false);
+  };
 
-    return (
-        <AnimationWrapper
-            className="absolute right-0 z-50"
-            transition={{ duration:0.2 }}
+  return (
+    <AnimationWrapper
+      className="absolute right-0 z-50"
+      transition={{ duration: 0.2 }}
+    >
+      <div className="bg-white absolute right-0 border-grey w-60 duration-200">
+        <Link
+          to="/editor"
+          className="flex gap-2 link md:hidden pl-8 py-4"
+          onClick={handleLinkClick}
         >
+          <i className="fi fi-rr-file-edit"></i>
+          <p>Write</p>
+        </Link>
 
-        <div className="bg-white absolute right-0 border-grey w-60 duration-200">
+        <Link
+          to={`/user/${username}`}
+          className="link pl-8 py-4"
+          onClick={handleLinkClick}
+        >
+          Profile
+        </Link>
 
-            <Link to="/editor" className="flex gap-2 link md:hidden pl-8 py-4">
-                <i className="fi fi-rr-file-edit"></i>
-                <p>Write</p>
-            </Link> 
+        <Link
+          to="/dashboard/blogs"
+          className="link pl-8 py-4"
+          onClick={handleLinkClick}
+        >
+          Dashboard
+        </Link>
 
-            <Link to={`/user/${username}`} className="link pl-8 py-4">
-                Profile
-            </Link>
+        <Link
+          to="/settings/edit-profile"
+          className="link pl-8 py-4"
+          onClick={handleLinkClick}
+        >
+          Settings
+        </Link>
 
-            <Link to="/dashboard/blogs" className="link pl-8 py-4">
-                Dashboard
-            </Link>
+        <span className="absolute border-t border-grey w-[100%]"></span>
 
-            <Link to="/settings/edit-profile" className="link pl-8 py-4">
-                Settings
-            </Link>
-
-            <span className="absolute border-t border-grey w-[100%]"></span>
-
-            <button className="text-left p-4 hover:bg-grey w-full pl-8 py-4"
-                onClick={signOutUser}
-            >
-                <h1 className="font-bold text-xl mg-1">Sign Out</h1>
-                <p className="text-dark-grey">@{username}</p>
-            </button>
-
-        </div>
-
-        </AnimationWrapper>
-    )
-}
+        <button
+          className="text-left p-4 hover:bg-grey w-full pl-8 py-4"
+          onClick={signOutUser}
+        >
+          <h1 className="font-bold text-xl mg-1">Sign Out</h1>
+          <p className="text-dark-grey">@{username}</p>
+        </button>
+      </div>
+    </AnimationWrapper>
+  );
+};
 
 export default UserNavigationPanel;
