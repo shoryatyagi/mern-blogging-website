@@ -1,30 +1,38 @@
 import axios from "axios";
 
 export const uploadImage = async (img) => {
-  try {
-    // Step 1: Get upload URL and signature from your server
-    const { data } = await axios.get(
-      import.meta.env.VITE_SERVER_DOMAIN + "/get-upload-url"
-    );
+    try {
+        if (!import.meta.env.VITE_SERVER_DOMAIN) {
+            throw new Error("Server domain not configured. Please check your .env file.");
+        }
 
-    // Step 2: Prepare FormData with required fields
-    const formData = new FormData();
-    formData.append("file", img); // the image file itself
-    formData.append("api_key", data.api_key);
-    formData.append("timestamp", data.timestamp);
-    formData.append("signature", data.signature);
-    formData.append("upload_preset", data.upload_preset); // Optional, if using preset
+        // Get Cloudinary upload configuration from server
+        const { data } = await axios.get(
+            import.meta.env.VITE_SERVER_DOMAIN + "/get-upload-url"
+        );
 
-    // Step 3: Upload to Cloudinary
-    const cloudinaryUrl = `https://api.cloudinary.com/v1_1/${data.cloud_name}/upload`;
+        if (!data || !data.cloud_name) {
+            throw new Error("Failed to get upload configuration from server");
+        }
 
-    const response = await axios.post(cloudinaryUrl, formData, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
+        // Upload to Cloudinary
+        const formData = new FormData();
+        formData.append("file", img);
+        formData.append("api_key", data.api_key);
+        formData.append("timestamp", data.timestamp);
+        formData.append("signature", data.signature);
+        formData.append("upload_preset", data.upload_preset);
 
-    return response.data.secure_url; // Returns the uploaded image URL
-  } catch (error) {
-    console.error("Upload failed:", error);
-    throw new Error("Image upload failed.");
-  }
-};
+        const cloudinaryUrl = `https://api.cloudinary.com/v1_1/${data.cloud_name}/image/upload`;
+
+        const response = await axios.post(cloudinaryUrl, formData, {
+            headers: { "Content-Type": "multipart/form-data" }
+        });
+
+        return response.data.secure_url; // Return the uploaded image URL
+        
+    } catch (error) {
+        console.error("Upload error:", error);
+        throw new Error(error.response?.data?.error?.message || error.message || "Failed to upload image");
+    }
+}
