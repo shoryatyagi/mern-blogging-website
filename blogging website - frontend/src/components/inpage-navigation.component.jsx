@@ -3,73 +3,84 @@ import { useEffect, useRef, useState } from "react";
 export let activeTabLineRef;
 export let activeTabRef;
 
-const InPageNavigation = ({ routes, defaultHidden = [ ], defaultActiveIndex = 0, children }) => {
+const InPageNavigation = ({
+  routes,
+  defaultHidden = [],
+  defaultActiveIndex = 0,
+  children,
+}) => {
+  activeTabLineRef = useRef();
+  activeTabRef = useRef();
 
-    activeTabLineRef = useRef();
-    activeTabRef = useRef();
+  let [inPageNavIndex, setInPageNavIndex] = useState(defaultActiveIndex);
 
-    let [ inPageNavIndex, setInPageNavIndex ] = useState(defaultActiveIndex);
+  let [isResizeEventAdded, setIsResizeEventAdded] = useState(false);
 
-    let [ isResizeEventAdded, setIsResizeEventAdded ] = useState(false);
+  let [width, setWidth] = useState(window.innerWidth);
 
-    let [ width, setWidth ] = useState(window.innerWidth);
+  let changePageState = (btn, i) => {
+    let { offsetWidth, offsetLeft } = btn;
 
-    let changePageState = (btn, i) => {
+    activeTabLineRef.current.style.width = offsetWidth + "px";
+    activeTabLineRef.current.style.left = offsetLeft + "px";
 
-        let { offsetWidth, offsetLeft } = btn;
+    setInPageNavIndex(i);
+  };
 
-        activeTabLineRef.current.style.width = offsetWidth + "px";
-        activeTabLineRef.current.style.left = offsetLeft + "px";
-
-        setInPageNavIndex(i);
-
+  useEffect(() => {
+    if (width > 766 && inPageNavIndex != defaultActiveIndex) {
+      changePageState(activeTabRef.current, defaultActiveIndex);
     }
 
-    useEffect(() => {
-
-        if(width > 766 && inPageNavIndex != defaultActiveIndex){
-            changePageState( activeTabRef.current, defaultActiveIndex )
+    if (!isResizeEventAdded) {
+      window.addEventListener("resize", () => {
+        if (!isResizeEventAdded) {
+          setIsResizeEventAdded(true);
         }
 
-        if(!isResizeEventAdded){
-            window.addEventListener("resize", () => {
-                if(!isResizeEventAdded){
-                    setIsResizeEventAdded(true);
-                }
+        setWidth(window.innerWidth);
+      });
+    }
+  }, [width]);
 
-                setWidth(window.innerWidth);
-            })
-        }
-    }, [width])
+  useEffect(() => {
+    // Initialize the active tab line on mount
+    if (activeTabRef.current) {
+      changePageState(activeTabRef.current, defaultActiveIndex);
+    }
+  }, []);
 
+  return (
+    <>
+      <div className="relative mb-8 bg-white border-b border-grey flex flex-nowrap overflow-x-auto">
+        {routes.map((route, i) => {
+          return (
+            <button
+              ref={i == defaultActiveIndex ? activeTabRef : null}
+              key={i}
+              className={
+                "p-4 px-5 capitalize " +
+                (inPageNavIndex == i ? "text-black" : "text-dark-grey ") +
+                (defaultHidden.includes(route) ? " md:hidden " : " ")
+              }
+              onClick={(e) => {
+                changePageState(e.target, i);
+              }}
+            >
+              {route}
+            </button>
+          );
+        })}
 
-    return(
-        <>
-            <div className="relative mb-8 bg-white border-b border-grey flex flex-nowrap overflow-x-auto">
+        <hr
+          ref={activeTabLineRef}
+          className="absolute bottom-0  border-dark-grey"
+        />
+      </div>
 
-                {
-                    routes.map((route, i) => {
-                        return (
-                            <button
-                            ref={ i == defaultActiveIndex ? activeTabRef : null }
-                            key={i}
-                            className={"p-4 px-5 capitalize " + ( inPageNavIndex == i ? "text-black" : "text-dark-grey " ) + ( defaultHidden.includes(route) ? " md:hidden " : " " )}
-                                onClick={(e) => { changePageState(e.target, i) }}
-                            >
-                                {route}
-                            </button>
-                        )
-                    })
-                }
-
-                <hr ref={activeTabLineRef} className="absolute bottom-0 duration-300 border-dark-grey" />
-
-            </div>
-
-            { Array.isArray(children) ? children[inPageNavIndex] : children}
-
-        </>
-    )
-}
+      {Array.isArray(children) ? children[inPageNavIndex] : children}
+    </>
+  );
+};
 
 export default InPageNavigation;

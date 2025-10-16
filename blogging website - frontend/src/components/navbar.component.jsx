@@ -82,17 +82,28 @@ const Navbar = () => {
   const changeTheme = () => {
     let newTheme = theme == "light" ? "dark" : "light";
 
-    setTheme(newTheme);
+    // Add class to prevent transitions during theme change
+    document.body.classList.add("theme-transitioning");
 
-    document.body.setAttribute("data-theme", newTheme);
+    // Use requestAnimationFrame to ensure class is applied before theme changes
+    requestAnimationFrame(() => {
+      setTheme(newTheme);
+      document.body.setAttribute("data-theme", newTheme);
+      storeInSession("theme", newTheme);
 
-    storeInSession("theme", newTheme);
+      // Remove the class after a brief delay to allow paint
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          document.body.classList.remove("theme-transitioning");
+        }, 50);
+      });
+    });
   };
 
   return (
     <>
       <nav className="navbar z-50">
-        <Link to="/" className="flex-none h-8">
+        <Link to="/" className="flex-none h-6 md:h-8">
           <img
             src={theme == "light" ? darkLogo : lightLogo}
             className="w-full mt-1"
@@ -108,35 +119,38 @@ const Navbar = () => {
           <input
             type="text"
             placeholder="Search"
-            className="w-full md:w-auto bg-grey p-4 pl-6 pr-[12%] md:pr-6 rounded-full placeholder:text-dark-grey md:pl-12"
+            className="w-full md:w-auto bg-grey p-3 md:p-4 pl-6 pr-[12%] md:pr-6 rounded-full placeholder:text-dark-grey md:pl-12 text-sm md:text-base"
             onKeyDown={handleSearch}
           />
 
-          <i className="fi fi-rr-search absolute right-[10%] md:pointer-events-none md:left-5 top-1/2 -translate-y-1/2 text-xl text-dark-grey"></i>
+          <i className="fi fi-rr-search absolute right-[10%] md:pointer-events-none md:left-5 top-1/2 -translate-y-1/2 text-lg md:text-xl text-dark-grey"></i>
         </div>
 
-        <div className="flex items-center gap-3 md:gap-6 ml-auto">
+        <div className="flex items-center gap-2 md:gap-3 lg:gap-6 ml-auto">
           <button
-            className="md:hidden bg-grey w-12 h-12 rounded-full flex items-center justify-center"
+            className="md:hidden bg-grey w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center"
             onClick={() => setSearchBoxVisibility((currentVal) => !currentVal)}
           >
-            <i className="fi fi-rr-search text-xl"></i>
+            <i className="fi fi-rr-search text-lg md:text-xl"></i>
           </button>
 
-          <Link to="/editor" className="hidden md:flex gap-2 link">
+          <Link
+            to="/editor"
+            className="hidden md:flex gap-2 link text-sm lg:text-base"
+          >
             <i className="fi fi-rr-file-edit"></i>
             <p>Write</p>
           </Link>
 
           <button
-            className="w-12 h-12 rounded-full bg-grey relative hover:bg-black/10"
+            className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-grey relative hover:bg-black/10"
             onClick={changeTheme}
           >
             <i
               className={
                 "fi fi-rr-" +
                 (theme == "light" ? "moon-stars" : "sun") +
-                " text-2xl block mt-1"
+                " text-xl md:text-2xl block mt-1"
               }
             ></i>
           </button>
@@ -144,10 +158,10 @@ const Navbar = () => {
           {access_token ? (
             <>
               <Link to="/dashboard/notifications">
-                <button className="w-12 h-12 rounded-full bg-grey relative hover:bg-black/10">
-                  <i className="fi fi-rr-bell text-2xl block mt-2"></i>
+                <button className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-grey relative hover:bg-black/10">
+                  <i className="fi fi-rr-bell text-xl md:text-2xl block mt-2"></i>
                   {new_notification_available ? (
-                    <span className="bg-red w-3 h-3 rounded-full absolute z-10 top-2 right-2"></span>
+                    <span className="bg-red w-2.5 h-2.5 md:w-3 md:h-3 rounded-full absolute z-10 top-2 right-2"></span>
                   ) : (
                     ""
                   )}
@@ -155,7 +169,10 @@ const Navbar = () => {
               </Link>
 
               <div className="relative" ref={userNavRef}>
-                <button className="w-12 h-12 mt-1" onClick={handleUserNavPanel}>
+                <button
+                  className="w-10 h-10 md:w-12 md:h-12 mt-1"
+                  onClick={handleUserNavPanel}
+                >
                   <img
                     src={profile_img}
                     className="w-full h-full object-cover rounded-full"
@@ -171,10 +188,13 @@ const Navbar = () => {
             </>
           ) : (
             <>
-              <Link className="btn-dark py-2" to="/signin">
+              <Link className="btn-dark py-2 text-sm md:text-base" to="/signin">
                 Sign In
               </Link>
-              <Link className="btn-light py-2 hidden md:block" to="/signup">
+              <Link
+                className="btn-light py-2 hidden md:block text-sm md:text-base"
+                to="/signup"
+              >
                 Sign Up
               </Link>
             </>

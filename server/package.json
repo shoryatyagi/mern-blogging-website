@@ -11,6 +11,13 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@editorjs/checklist": "^1.6.0",
+    "@editorjs/delimiter": "^1.4.2",
+    "@editorjs/raw": "^2.5.1",
+    "@editorjs/table": "^2.4.5",
+    "@editorjs/underline": "^1.2.1",
+    "@editorjs/warning": "^1.4.1",
+    "@google/genai": "^1.25.0",
     "aws-sdk": "^2.1432.0",
     "bcrypt": "^5.1.0",
     "bcryptjs": "^2.4.3",

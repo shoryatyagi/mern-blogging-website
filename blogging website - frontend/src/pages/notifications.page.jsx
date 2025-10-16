@@ -9,96 +9,115 @@ import NotificationCard from "../components/notification-card.component";
 import LoadMoreDataBtn from "../components/load-more.component";
 
 const Notifications = () => {
+  let {
+    userAuth,
+    userAuth: { access_token, new_notification_available },
+    setUserAuth,
+  } = useContext(UserContext);
 
-    let { userAuth, userAuth: { access_token, new_notification_available }, setUserAuth } = useContext(UserContext);
+  const [filter, setFilter] = useState("all");
+  const [notifications, setNotifications] = useState(null);
 
-    const [ filter, setFilter ] = useState("all");
-    const [ notifications, setNotifications ] = useState(null);
+  let filters = ["all", "like", "comment", "reply"];
 
-    let filters = ["all", "like", "comment", "reply"];
-
-    const fetchNotifications = ({ page, deletedDocCount = 0 }) => {
-
-        axios.post(import.meta.env.VITE_SERVER_DOMAIN + "/notifications", { page, filter, deletedDocCount }, {
-            headers: {
-                "Authorization": `Bearer ${access_token}`
-            }
-        })
-        .then(async ({ data: { notifications: data } }) => {
-
-            if(new_notification_available){
-                setUserAuth({ ...userAuth, new_notification_available: false })
-            }
-
-            let formatedData = await filterPaginationData({
-                state: notifications,
-                data, page,
-                countRoute: "/all-notifications-count",
-                data_to_send: { filter },
-                user: access_token
-            })
-
-            setNotifications(formatedData)
-                
-        })
-        .catch(err => {
-            console.log(err);
-            
-        })
-
-    }
-
-    useEffect(() => {
-
-        if(access_token){
-            fetchNotifications({ page: 1 })
+  const fetchNotifications = ({ page, deletedDocCount = 0 }) => {
+    axios
+      .post(
+        import.meta.env.VITE_SERVER_DOMAIN + "/notifications",
+        { page, filter, deletedDocCount },
+        {
+          headers: {
+            Authorization: `Bearer ${access_token}`,
+          },
+        }
+      )
+      .then(async ({ data: { notifications: data } }) => {
+        if (new_notification_available) {
+          setUserAuth({ ...userAuth, new_notification_available: false });
         }
 
-    }, [access_token, filter])
+        let formatedData = await filterPaginationData({
+          state: notifications,
+          data,
+          page,
+          countRoute: "/all-notifications-count",
+          data_to_send: { filter },
+          user: access_token,
+        });
 
-    const handleFilter = (e) => {
+        setNotifications(formatedData);
+      })
+      .catch((err) => {
+        console.log(err);
+      });
+  };
 
-        let btn = e.target;
-
-        setFilter(btn.innerHTML);
-
-        setNotifications(null);
-
+  useEffect(() => {
+    if (access_token) {
+      fetchNotifications({ page: 1 });
     }
+  }, [access_token, filter]);
 
-    return (
-        <div>
+  const handleFilter = (e) => {
+    let btn = e.target;
 
-            <h1 className="max-md:hidden">Recent Notifications</h1>
+    setFilter(btn.innerHTML);
 
-            <div className="my-8 flex gap-6">
-                {
-                    filters.map((filterName, i) => {
-                        return <button key={i} className={"py-2 " + (filter == filterName ? "btn-dark" : "btn-light")} onClick={handleFilter}>{filterName}</button>
-                    })
-                }
-            </div>
+    setNotifications(null);
+  };
 
-            {
-                notifications == null ? <Loader /> :
-                <>
-                    {
-                        notifications.results.length ?
-                            notifications.results.map((notification, i) => {
-                                return <AnimationWrapper key={i} transition={{ delay: i*0.08 }}>
-                                    <NotificationCard data={notification} index={i} notificationState={{notifications, setNotifications}} />
-                                </AnimationWrapper>
-                            })
-                        : <NoDataMessage message="Nothing available" />
-                    }
+  return (
+    <div className="px-4 md:px-0">
+      <h1 className="max-md:hidden text-2xl md:text-3xl">
+        Recent Notifications
+      </h1>
 
-                    <LoadMoreDataBtn state={notifications} fetchDataFun={fetchNotifications} additionalParam={{ deletedDocCount: notifications.deletedDocCount }} />
+      <div className="my-6 md:my-8 flex gap-3 md:gap-6 flex-wrap">
+        {filters.map((filterName, i) => {
+          return (
+            <button
+              key={i}
+              className={
+                "py-2 px-4 md:px-6 text-sm md:text-base " +
+                (filter == filterName ? "btn-dark" : "btn-light")
+              }
+              onClick={handleFilter}
+            >
+              {filterName}
+            </button>
+          );
+        })}
+      </div>
 
-                </>
-            }
+      {notifications == null ? (
+        <Loader />
+      ) : (
+        <>
+          {notifications.results.length ? (
+            notifications.results.map((notification, i) => {
+              return (
+                <AnimationWrapper key={i} transition={{ delay: i * 0.08 }}>
+                  <NotificationCard
+                    data={notification}
+                    index={i}
+                    notificationState={{ notifications, setNotifications }}
+                  />
+                </AnimationWrapper>
+              );
+            })
+          ) : (
+            <NoDataMessage message="Nothing available" />
+          )}
 
-        </div>
-    )
-}
+          <LoadMoreDataBtn
+            state={notifications}
+            fetchDataFun={fetchNotifications}
+            additionalParam={{ deletedDocCount: notifications.deletedDocCount }}
+          />
+        </>
+      )}
+    </div>
+  );
+};
 
 export default Notifications;

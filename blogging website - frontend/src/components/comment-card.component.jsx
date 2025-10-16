@@ -201,7 +201,7 @@ const CommentCard = ({ index, leftVal, commentData }) => {
 
   return (
     <div className="w-full">
-      <div className="flex gap-5 mt-5">
+      <div className="flex gap-3 md:gap-5 mt-4 md:mt-5">
         {/* Left border for nested replies - YouTube style */}
         {commentData.childrenLevel > 0 ? (
           <div className="w-[2px] bg-grey/50 flex-shrink-0"></div>
@@ -210,21 +210,28 @@ const CommentCard = ({ index, leftVal, commentData }) => {
         )}
 
         <div className="w-full">
-          <div className="p-6 rounded-md border border-grey">
-            <div className="flex gap-3 items-center mb-8">
-              <img src={profile_img} className="w-6 h-6 rounded-full" />
-              <p className="line-clamp-1">
+          <div className="p-4 md:p-6 rounded-md border border-grey">
+            <div className="flex gap-2 md:gap-3 items-center mb-4 md:mb-8">
+              <img
+                src={profile_img}
+                className="w-5 h-5 md:w-6 md:h-6 rounded-full"
+              />
+              <p className="line-clamp-1 text-xs md:text-sm">
                 {fullname} @{commented_by_username}
               </p>
-              <p className="min-w-fit">{getDay(commentedAt)}</p>
+              <p className="min-w-fit text-xs md:text-sm">
+                {getDay(commentedAt)}
+              </p>
             </div>
 
-            <p className="font-gelasio tex-xl ml-3">{comment}</p>
+            <p className="font-gelasio text-base md:text-xl ml-2 md:ml-3">
+              {comment}
+            </p>
 
-            <div className="flex gap-5 items-center mt-5">
+            <div className="flex gap-3 md:gap-5 items-center mt-4 md:mt-5 flex-wrap">
               {children.length > 0 && !commentData.isReplyLoaded ? (
                 <button
-                  className="text-dark-grey p-2 px-3 hover:bg-grey/30 rounded-md flex items-center gap-2"
+                  className="text-dark-grey p-2 px-3 hover:bg-grey/30 rounded-md flex items-center gap-2 text-xs md:text-sm"
                   onClick={loadReplies}
                 >
                   <i className="fi fi-rs-comment-dots"></i>View{" "}
@@ -233,7 +240,7 @@ const CommentCard = ({ index, leftVal, commentData }) => {
                 </button>
               ) : children.length > 0 && commentData.isReplyLoaded ? (
                 <button
-                  className="text-dark-grey p-2 px-3 hover:bg-grey/30 rounded-md flex items-center gap-2"
+                  className="text-dark-grey p-2 px-3 hover:bg-grey/30 rounded-md flex items-center gap-2 text-xs md:text-sm"
                   onClick={hideReplies}
                 >
                   <i className="fi fi-rs-comment-dots"></i>Hide{" "}
@@ -244,13 +251,16 @@ const CommentCard = ({ index, leftVal, commentData }) => {
                 ""
               )}
 
-              <button className="underline" onClick={handleReplyClick}>
+              <button
+                className="underline text-xs md:text-sm"
+                onClick={handleReplyClick}
+              >
                 Reply
               </button>
 
               {username == commented_by_username || username == blog_author ? (
                 <button
-                  className="p-2 px-3 rounded-md border border-grey ml-auto  hover:bg-red/30 hover:text-red flex items-center"
+                  className="p-2 px-3 rounded-md border border-grey ml-auto hover:bg-red/30 hover:text-red flex items-center text-xs md:text-sm"
                   onClick={deleteComment}
                 >
                   <i className="fi fi-rr-trash pointer-events-none"></i>
@@ -261,7 +271,7 @@ const CommentCard = ({ index, leftVal, commentData }) => {
             </div>
 
             {isReplying ? (
-              <div className="mt-8">
+              <div className="mt-6 md:mt-8">
                 <CommentField
                   action="reply"
                   index={index}

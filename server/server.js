@@ -9,6 +9,7 @@ import serviceAccountKey from "./mern-blog-c9786-firebase-adminsdk-3j08u-7570396
 import { getAuth } from "firebase-admin/auth";
 import { v2 as cloudinary } from "cloudinary";
 import connect from "./config/database.js";
+import { GoogleGenAI } from "@google/genai";
 
 //schema below
 import User from "./Schema/User.js";
@@ -27,7 +28,10 @@ let emailRegex = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/; // regex for e
 let passwordRegex = /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,20}$/; // regex for password
 
 server.use(express.json());
-server.use(cors());
+server.use(cors({
+  origin: ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://192.168.29.198:5173'],
+  credentials: true
+}));
 
 connect();
 
@@ -1023,6 +1027,71 @@ server.post("/delete-blog", verifyJWT, (req, res) => {
     .catch((err) => {
       return res.status(500).json({ error: err.message });
     });
+});
+
+// AI Content Generation endpoint
+server.post("/ai-generate-content", verifyJWT, async (req, res) => {
+  const { prompt } = req.body;
+
+  if (!prompt || !prompt.trim()) {
+    return res.status(400).json({ error: "Prompt is required" });
+  }
+
+  try {
+    // Using Google's Gemini API with official SDK
+    const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+    
+    if (!GEMINI_API_KEY) {
+      return res.status(500).json({ 
+        error: "AI service not configured. Please add GEMINI_API_KEY to your .env file" 
+      });
+    }
+
+    // Initialize the Google Gen AI client
+    const ai = new GoogleGenAI({
+      apiKey: GEMINI_API_KEY,
+    });
+
+    // Use the latest flash model
+    const model = 'gemini-2.0-flash-exp';
+    
+    const contents = [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `You are a professional blog content writer. Write high-quality, engaging blog content based on this prompt: "${prompt}". 
+
+Format the content using markdown:
+- Use # for main headings, ## for subheadings
+- Use - or * for bullet points
+- Use paragraphs separated by double line breaks
+
+Keep the content informative, well-structured, and engaging. Write in a conversational yet professional tone.`,
+          },
+        ],
+      },
+    ];
+
+    // Generate content
+    const response = await ai.models.generateContent({
+      model,
+      contents,
+    });
+
+    const generatedContent = response.text;
+
+    if (!generatedContent) {
+      throw new Error("No content generated");
+    }
+
+    return res.status(200).json({ content: generatedContent });
+  } catch (err) {
+    console.error("AI generation error:", err);
+    return res.status(500).json({ 
+      error: err.message || "Failed to generate content with AI" 
+    });
+  }
 });
 
 server.listen(PORT, () => {

@@ -83,7 +83,7 @@ const SearchPage = () => {
 
   return (
     <section className="h-cover flex justify-center gap-10">
-      <div className="w-full">
+      <div className="w-full px-4 md:px-0">
         <InPageNavigation
           routes={[`Search results for "${query}"`, "Accounts Matched"]}
           defaultHidden={["Accounts Matched"]}
@@ -115,8 +115,8 @@ const SearchPage = () => {
         </InPageNavigation>
       </div>
 
-      <div className="min-w-[40%] lg:min-w-[350px] max-w-min border-l border-grey pl-8 pt-3 max-md:hidden">
-        <h1 className="font-medium text-xl mb-8">
+      <div className="min-w-[40%] lg:min-w-[350px] max-w-min border-l border-grey pl-6 md:pl-8 pt-3 max-md:hidden">
+        <h1 className="font-medium text-lg md:text-xl mb-6 md:mb-8">
           User related to search <i className="fi fi-rr-user mt-1"></i>
         </h1>
 

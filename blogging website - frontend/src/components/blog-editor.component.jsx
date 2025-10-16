@@ -5,17 +5,20 @@ import AnimationWrapper from "../common/page-animation";
 import lightBanner from "../imgs/blog banner light.png";
 import darkBanner from "../imgs/blog banner dark.png";
 import { uploadImage } from "../common/aws";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Toaster, toast } from "react-hot-toast";
 import { EditorContext } from "../pages/editor.pages";
 import EditorJS from "@editorjs/editorjs";
 import { tools } from "./tools.component";
 import axios from "axios";
 import { ThemeContext, UserContext } from "../App";
+import AIWriter from "./ai-writer.component";
 
 const BlogEditor = () => {
   let { blog, setBlog, textEditor, setTextEditor, setEditorState } =
     useContext(EditorContext);
+
+  const [showAIWriter, setShowAIWriter] = useState(false);
 
   if (!blog) {
     return null; // or return <Loader /> if you have one
@@ -182,6 +185,13 @@ const BlogEditor = () => {
         </p>
 
         <div className="flex gap-4 ml-auto">
+          <button 
+            className="btn-light py-2 flex items-center gap-2" 
+            onClick={() => setShowAIWriter(true)}
+          >
+            <i className="fi fi-rr-magic-wand"></i>
+            <span className="max-md:hidden">AI Writer</span>
+          </button>
           <button className="btn-dark py-2" onClick={handlePublishEvent}>
             Publish
           </button>
@@ -221,6 +231,8 @@ const BlogEditor = () => {
           </div>
         </section>
       </AnimationWrapper>
+
+      <AIWriter show={showAIWriter} onClose={() => setShowAIWriter(false)} />
     </>
   );
 };
