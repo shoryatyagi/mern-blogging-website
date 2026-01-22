@@ -36,17 +36,34 @@ const BlogEditor = () => {
 
   //useEffect
   useEffect(() => {
-    if (!textEditor.isReady) {
-      setTextEditor(
-        new EditorJS({
-          holder: "textEditor",
-          data: Array.isArray(content) ? content[0] : content,
-          tools: tools,
-          placeholder: "Let's write an awesome story",
-        })
-      );
+    // Determine the correct content to load
+    // If content has blocks (saved from publish), use it directly
+    // Otherwise use content[0] if it's an array (from server)
+    let editorData = content;
+    if (Array.isArray(content)) {
+      editorData = content[0] || { blocks: [] };
+    } else if (!content || !content.blocks) {
+      editorData = { blocks: [] };
     }
-  }, []);
+
+    const editor = new EditorJS({
+      holder: "textEditor",
+      data: editorData,
+      tools: tools,
+      placeholder: "Let's write an awesome story",
+    });
+
+    setTextEditor(editor);
+
+    return () => {
+      // Cleanup on unmount - destroy editor to prevent duplicate instances
+      editor.isReady
+        .then(() => {
+          editor.destroy();
+        })
+        .catch((e) => console.log("Editor cleanup error:", e));
+    };
+  }, [content]);
 
   const handleBannerUpload = (e) => {
     let img = e.target.files[0];

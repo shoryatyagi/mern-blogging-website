@@ -32,7 +32,7 @@ const AIWriter = ({ show, onClose }) => {
           headers: {
             Authorization: `Bearer ${access_token}`,
           },
-        }
+        },
       );
 
       toast.dismiss(loadingToast);
@@ -60,49 +60,105 @@ const AIWriter = ({ show, onClose }) => {
   };
 
   const parseAIResponse = (content) => {
-    // Split content into paragraphs and create EditorJS blocks
-    const paragraphs = content.split("\n\n").filter((p) => p.trim());
+    // Split content by lines first to properly parse markdown
+    const lines = content.split("\n");
     const blocks = [];
+    let currentListItems = [];
+    let currentParagraphLines = [];
 
-    paragraphs.forEach((paragraph) => {
-      const trimmed = paragraph.trim();
-
-      // Check if it's a heading
-      if (trimmed.startsWith("#")) {
-        const level = trimmed.match(/^#+/)[0].length;
-        const text = trimmed.replace(/^#+\s*/, "");
-        blocks.push({
-          type: "header",
-          data: {
-            text: text,
-            level: Math.min(level, 3), // EditorJS supports levels 1-6, we use 1-3
-          },
-        });
+    const flushParagraph = () => {
+      if (currentParagraphLines.length > 0) {
+        const text = currentParagraphLines.join(" ").trim();
+        if (text) {
+          blocks.push({
+            type: "paragraph",
+            data: { text },
+          });
+        }
+        currentParagraphLines = [];
       }
-      // Check if it's a list item
-      else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-        const items = trimmed
-          .split("\n")
-          .filter((item) => item.trim())
-          .map((item) => item.replace(/^[-*]\s*/, ""));
+    };
+
+    const flushList = () => {
+      if (currentListItems.length > 0) {
         blocks.push({
           type: "list",
           data: {
             style: "unordered",
-            items: items,
+            items: currentListItems,
           },
         });
+        currentListItems = [];
       }
-      // Regular paragraph
-      else {
+    };
+
+    lines.forEach((line) => {
+      const trimmed = line.trim();
+
+      // Skip empty lines - they indicate paragraph breaks
+      if (!trimmed) {
+        flushParagraph();
+        flushList();
+        return;
+      }
+
+      // Check if it's a heading (# Heading)
+      const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
+      if (headingMatch) {
+        flushParagraph();
+        flushList();
+        const level = Math.min(headingMatch[1].length, 3);
+        const text = headingMatch[2].trim();
         blocks.push({
-          type: "paragraph",
+          type: "header",
           data: {
-            text: trimmed,
+            text: text,
+            level: level,
           },
         });
+        return;
       }
+
+      // Check if it's a list item (- item or * item or numbered 1. item)
+      const listMatch =
+        trimmed.match(/^[-*•]\s+(.+)$/) || trimmed.match(/^\d+\.\s+(.+)$/);
+      if (listMatch) {
+        flushParagraph();
+        currentListItems.push(listMatch[1].trim());
+        return;
+      }
+
+      // Check if it's a bold heading pattern (often AI uses **Heading**)
+      const boldHeadingMatch = trimmed.match(/^\*\*(.+)\*\*$/);
+      if (boldHeadingMatch && trimmed === line.trim()) {
+        flushParagraph();
+        flushList();
+        blocks.push({
+          type: "header",
+          data: {
+            text: boldHeadingMatch[1].trim(),
+            level: 2,
+          },
+        });
+        return;
+      }
+
+      // Regular text - accumulate for paragraph
+      flushList();
+      currentParagraphLines.push(trimmed);
     });
+
+    // Flush any remaining content
+    flushParagraph();
+    flushList();
+
+    // If no blocks were created, add the entire content as a paragraph
+    if (blocks.length === 0 && content.trim()) {
+      blocks.push({
+        type: "paragraph",
+        data: { text: content.trim() },
+      });
+    }
 
     return blocks;
   };

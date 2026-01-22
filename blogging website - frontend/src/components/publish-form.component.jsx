@@ -130,7 +130,7 @@ const PublishForm = () => {
 
   return (
     <AnimationWrapper>
-      <section className="w-screen min-h-screen grid items-start lg:items-center lg:grid-cols-2 py-16 md:py-20 lg:py-16 lg:gap-4 px-4 md:px-6 lg:px-8">
+      <section className="w-screen min-h-screen grid items-center lg:grid-cols-2 py-16 lg:gap-4 !px-[5vw] md:!px-[7vw] lg:!px-[10vw]">
         <Toaster />
 
         <button
@@ -156,8 +156,8 @@ const PublishForm = () => {
           </p>
         </div>
 
-        <div className="border-grey lg:border-1 lg:pl-8 max-w-[550px] w-full mx-auto lg:mx-0">
-          <p className="text-dark-grey mb-2 mt-8 md:mt-9 text-sm md:text-base">
+        <div className="border-grey lg:border-1 lg:pl-8 max-w-[550px] w-full mx-auto lg:mx-0 mt-8 lg:mt-0">
+          <p className="text-dark-grey mb-2 text-sm md:text-base">
             Blog Title
           </p>
           <input
@@ -168,7 +168,7 @@ const PublishForm = () => {
             onChange={handleBlogTitleChange}
           />
 
-          <p className="text-dark-grey mb-2 mt-6 md:mt-9 text-sm md:text-base">
+          <p className="text-dark-grey mb-2 mt-6 text-sm md:text-base">
             Short description about your blog
           </p>
 
@@ -184,7 +184,7 @@ const PublishForm = () => {
             {characterLimit - des.length} characters left
           </p>
 
-          <p className="text-dark-grey mb-2 mt-6 md:mt-9 text-sm md:text-base">
+          <p className="text-dark-grey mb-2 mt-6 text-sm md:text-base">
             Topics - ( Helps in searching and ranking your blog post )
           </p>
 

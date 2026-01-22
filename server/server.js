@@ -9,7 +9,7 @@ import serviceAccountKey from "./mern-blog-c9786-firebase-adminsdk-3j08u-7570396
 import { getAuth } from "firebase-admin/auth";
 import { v2 as cloudinary } from "cloudinary";
 import connect from "./config/database.js";
-import { GoogleGenAI } from "@google/genai";
+import OpenAI from "openai";
 
 //schema below
 import User from "./Schema/User.js";
@@ -28,15 +28,20 @@ let emailRegex = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/; // regex for e
 let passwordRegex = /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,20}$/; // regex for password
 
 server.use(express.json());
-server.use(cors({
-  origin: ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://192.168.29.198:5173'],
-  credentials: true
-}));
+server.use(
+  cors({
+    origin: [
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+      "http://192.168.29.198:5173",
+    ],
+    credentials: true,
+  }),
+);
 
 connect();
 
 //setting up s3 bucket
-
 
 const verifyJWT = (req, res, next) => {
   const authHeader = req.headers["authorization"];
@@ -79,7 +84,6 @@ const generateUsername = async (email) => {
   return username;
 };
 
-
 //upload image url route
 cloudinary.config({
   cloud_name: process.env.CLOUD_NAME,
@@ -93,7 +97,7 @@ server.get("/get-upload-url", (req, res) => {
       timestamp: timestamp,
       upload_preset: process.env.UPLOAD_PRESET,
     },
-    process.env.API_SECRET
+    process.env.API_SECRET,
   );
 
   const uploadUrlData = {
@@ -193,7 +197,7 @@ server.post("/google-auth", async (req, res) => {
     const { email, name, picture } = decodedUser;
 
     let user = await User.findOne({ "personal_info.email": email }).select(
-      "personal_info.fullname personal_info.username personal_info.profile_img google_auth"
+      "personal_info.fullname personal_info.username personal_info.profile_img google_auth",
     );
 
     if (user && !user.google_auth) {
@@ -269,7 +273,7 @@ server.post("/change-password", verifyJWT, (req, res) => {
           bcrypt.hash(newPassword, 10, (err, hashed_password) => {
             User.findOneAndUpdate(
               { _id: req.user },
-              { "personal_info.password": hashed_password }
+              { "personal_info.password": hashed_password },
             )
               .then((u) => {
                 return res.status(200).json({ status: "Password Changed" });
@@ -281,7 +285,7 @@ server.post("/change-password", verifyJWT, (req, res) => {
                 });
               });
           });
-        }
+        },
       );
     })
     .catch((err) => {
@@ -297,7 +301,7 @@ server.post("/latest-blogs", (req, res) => {
   Blog.find({ draft: false })
     .populate(
       "author",
-      "personal_info.profile_img personal_info.username personal_info.fullname -_id"
+      "personal_info.profile_img personal_info.username personal_info.fullname -_id",
     )
     .sort({ publishedAt: -1 })
     .select("blog_id title des banner activity tags publishedAt -_id")
@@ -326,7 +330,7 @@ server.get("/trending-blogs", (req, res) => {
   Blog.find({ draft: false })
     .populate(
       "author",
-      "personal_info.profile_img personal_info.username personal_info.fullname -_id"
+      "personal_info.profile_img personal_info.username personal_info.fullname -_id",
     )
     .sort({
       "activity.total_read": -1,
@@ -361,7 +365,7 @@ server.post("/search-blogs", (req, res) => {
   Blog.find(findQuery)
     .populate(
       "author",
-      "personal_info.profile_img personal_info.username personal_info.fullname -_id"
+      "personal_info.profile_img personal_info.username personal_info.fullname -_id",
     )
     .sort({ publishedAt: -1 })
     .select("blog_id title des banner activity tags publishedAt -_id")
@@ -404,7 +408,7 @@ server.post("/search-users", (req, res) => {
   User.find({ "personal_info.username": new RegExp(query, "i") })
     .limit(50)
     .select(
-      "personal_info.fullname personal_info.username personal_info.profile_img -_id"
+      "personal_info.fullname personal_info.username personal_info.profile_img -_id",
     )
     .then((users) => {
       return res.status(200).json({ users });
@@ -525,7 +529,7 @@ server.post("/create-blog", verifyJWT, (req, res) => {
       });
     }
 
-    if (!content || !content.blocks ||!content.blocks.length) {
+    if (!content || !content.blocks || !content.blocks.length) {
       return res.status(403).json({
         error: "There must be some blog content to publish the blog",
       });
@@ -550,7 +554,7 @@ server.post("/create-blog", verifyJWT, (req, res) => {
   if (id) {
     Blog.findOneAndUpdate(
       { blog_id },
-      { title, des, banner, content, tags, draft: draft ? draft : false }
+      { title, des, banner, content, tags, draft: draft ? draft : false },
     )
       .then(() => {
         return res.status(200).json({ id: blog_id });
@@ -581,7 +585,7 @@ server.post("/create-blog", verifyJWT, (req, res) => {
           {
             $inc: { "account_info.total_posts": incrementVal },
             $push: { blogs: blog._id },
-          }
+          },
         )
           .then((user) => {
             console.log("User updated:", user);
@@ -608,17 +612,17 @@ server.post("/get-blog", (req, res) => {
 
   Blog.findOneAndUpdate(
     { blog_id },
-    { $inc: { "activity.total_reads": incrementVal } }
+    { $inc: { "activity.total_reads": incrementVal } },
   )
     .populate(
       "author",
-      "personal_info.profile_img personal_info.username personal_info.fullname"
+      "personal_info.profile_img personal_info.username personal_info.fullname",
     )
     .select("title des content banner activity publishedAt blog_id tags")
     .then((blog) => {
       User.findOneAndUpdate(
         { "personal_info.username": blog.author.personal_info.username },
-        { $inc: { "account_info.total_reads": incrementVal } }
+        { $inc: { "account_info.total_reads": incrementVal } },
       ).catch((err) => {
         return res.status(500).json({ error: err.message });
       });
@@ -645,7 +649,7 @@ server.post("/like-blog", verifyJWT, (req, res) => {
 
   Blog.findOneAndUpdate(
     { _id },
-    { $inc: { "activity.total_likes": incrementVal } }
+    { $inc: { "activity.total_likes": incrementVal } },
   ).then((blog) => {
     if (!islikedByUser) {
       let like = new Notification({
@@ -719,7 +723,7 @@ server.post("/add-comment", verifyJWT, (req, res) => {
           "activity.total_comments": 1,
           "activity.total_parent_comments": replying_to ? 0 : 1,
         },
-      }
+      },
     ).then((blog) => {
       console.log("New comment created");
     });
@@ -737,7 +741,7 @@ server.post("/add-comment", verifyJWT, (req, res) => {
 
       await Comment.findOneAndUpdate(
         { _id: replying_to },
-        { $push: { children: commentFile._id } }
+        { $push: { children: commentFile._id } },
       ).then((replyingToCommentDoc) => {
         notificationObj.notification_for = replyingToCommentDoc.commented_by;
       });
@@ -745,7 +749,7 @@ server.post("/add-comment", verifyJWT, (req, res) => {
       if (notification_id) {
         Notification.findOneAndUpdate(
           { _id: notification_id },
-          { reply: commentFile._id }
+          { reply: commentFile._id },
         ).then((notification) => console.log("notification updated"));
       }
     }
@@ -771,7 +775,7 @@ server.post("/get-blog-comments", (req, res) => {
   Comment.find({ blog_id, isReply: false })
     .populate(
       "commented_by",
-      "personal_info.username personal_info.fullname personal_info.profile_img"
+      "personal_info.username personal_info.fullname personal_info.profile_img",
     )
     .skip(skip)
     .limit(maxLimit)
@@ -822,19 +826,19 @@ const deleteComments = (_id) => {
       if (comment.parent) {
         Comment.findOneAndUpdate(
           { _id: comment.parent },
-          { $pull: { children: _id } }
+          { $pull: { children: _id } },
         )
           .then((data) => console.log("comment delete from parent"))
           .catch((err) => console.log(err));
       }
 
       Notification.findOneAndDelete({ comment: _id }).then((notification) =>
-        console.log("comment notification deleted")
+        console.log("comment notification deleted"),
       );
 
       Notification.findOneAndUpdate(
         { reply: _id },
-        { $unset: { reply: 1 } }
+        { $unset: { reply: 1 } },
       ).then((notification) => console.log("reply notification deleted"));
 
       Blog.findOneAndUpdate(
@@ -843,7 +847,7 @@ const deleteComments = (_id) => {
           $pull: { comments: _id },
           $inc: { "activity.total_comments": -1 },
           "activity.total_parent_comments": comment.parent ? 0 : -1,
-        }
+        },
       ).then((blog) => {
         if (comment.children.length) {
           comment.children.map((replies) => {
@@ -919,7 +923,7 @@ server.post("/notifications", verifyJWT, (req, res) => {
     .populate("blog", "title blog_id")
     .populate(
       "user",
-      "personal_info.fullname personal_info.username personal_info.profile_img"
+      "personal_info.fullname personal_info.username personal_info.profile_img",
     )
     .populate("comment", "comment")
     .populate("replied_on_comment", "comment")
@@ -1007,11 +1011,11 @@ server.post("/delete-blog", verifyJWT, (req, res) => {
   Blog.findOneAndDelete({ blog_id })
     .then((blog) => {
       Notification.deleteMany({ blog: blog._id }).then((data) =>
-        console.log("Notifications deleted")
+        console.log("Notifications deleted"),
       );
 
       Comment.deleteMany({ blog_id: blog._id }).then((data) =>
-        console.log("Comments deleted")
+        console.log("Comments deleted"),
       );
 
       User.findOneAndUpdate(
@@ -1019,7 +1023,7 @@ server.post("/delete-blog", verifyJWT, (req, res) => {
         {
           $pull: { blog: blog._id },
           $inc: { "account_info.total_posts": blog.draft ? 0 : -1 },
-        }
+        },
       ).then((user) => console.log("Blog deleted"));
 
       return res.status(200).json({ status: "done" });
@@ -1038,48 +1042,65 @@ server.post("/ai-generate-content", verifyJWT, async (req, res) => {
   }
 
   try {
-    // Using Google's Gemini API with official SDK
-    const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-    
-    if (!GEMINI_API_KEY) {
-      return res.status(500).json({ 
-        error: "AI service not configured. Please add GEMINI_API_KEY to your .env file" 
+    // Using Groq API with OpenAI SDK
+    const GROQ_API_KEY = process.env.GROQ_API_KEY;
+
+    if (!GROQ_API_KEY) {
+      return res.status(500).json({
+        error:
+          "AI service not configured. Please add GROQ_API_KEY to your .env file",
       });
     }
 
-    // Initialize the Google Gen AI client
-    const ai = new GoogleGenAI({
-      apiKey: GEMINI_API_KEY,
+    // Initialize the Groq client
+    const client = new OpenAI({
+      apiKey: GROQ_API_KEY,
+      baseURL: "https://api.groq.com/openai/v1",
     });
-
-    // Use the latest flash model
-    const model = 'gemini-2.0-flash-exp';
-    
+    const model = "llama-3.3-70b-versatile";
     const contents = [
       {
-        role: 'user',
+        role: "user",
         parts: [
           {
             text: `You are a professional blog content writer. Write high-quality, engaging blog content based on this prompt: "${prompt}". 
 
-Format the content using markdown:
-- Use # for main headings, ## for subheadings
-- Use - or * for bullet points
-- Use paragraphs separated by double line breaks
+IMPORTANT FORMATTING RULES - Follow these STRICTLY:
+1. Use "# " (hash + space) for main headings only (use sparingly, 1-2 max)
+2. Use "## " for subheadings
+3. Write regular paragraphs as plain text WITHOUT any special formatting
+4. Separate different paragraphs with a blank line
+5. Use "- " for bullet point lists when listing items
+6. Do NOT use bold (**text**) for headings - use # or ## instead
+7. Most of your content should be regular paragraphs, not headings
 
-Keep the content informative, well-structured, and engaging. Write in a conversational yet professional tone.`,
+Example format:
+# Main Topic
+
+This is a regular paragraph with your main introduction. It should be plain text without any special characters at the start.
+
+## Subheading Here
+
+Another paragraph explaining this section. Keep paragraphs as plain text.
+
+- First list item
+- Second list item
+
+More paragraph content here.
+
+Write informative, well-structured, and engaging content. Use a conversational yet professional tone.`,
           },
         ],
       },
     ];
-
-    // Generate content
-    const response = await ai.models.generateContent({
-      model,
-      contents,
+    const completion = await client.chat.completions.create({
+      model: model,
+      messages: contents,
+      temperature: 0.7,
+      max_tokens: 2000,
     });
 
-    const generatedContent = response.text;
+    const generatedContent = completion.choices[0]?.message?.content;
 
     if (!generatedContent) {
       throw new Error("No content generated");
@@ -1088,8 +1109,8 @@ Keep the content informative, well-structured, and engaging. Write in a conversa
     return res.status(200).json({ content: generatedContent });
   } catch (err) {
     console.error("AI generation error:", err);
-    return res.status(500).json({ 
-      error: err.message || "Failed to generate content with AI" 
+    return res.status(500).json({
+      error: "Failed to generate content with AI",
     });
   }
 });
