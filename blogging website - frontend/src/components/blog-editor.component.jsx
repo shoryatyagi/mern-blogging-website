@@ -166,7 +166,7 @@ const BlogEditor = () => {
               headers: {
                 Authorization: `Bearer ${access_token}`,
               },
-            }
+            },
           )
           .then(() => {
             e.target.classList.remove("disable");

@@ -78,7 +78,7 @@ const PublishForm = () => {
 
     if (!des.length || des.length > characterLimit) {
       return toast.error(
-        `Write a description about your blog within ${characterLimit} characters to publish`
+        `Write a description about your blog within ${characterLimit} characters to publish`,
       );
     }
 
@@ -107,7 +107,7 @@ const PublishForm = () => {
           headers: {
             Authorization: `Bearer ${access_token}`,
           },
-        }
+        },
       )
       .then(() => {
         e.target.classList.remove("disable");
@@ -157,9 +157,7 @@ const PublishForm = () => {
         </div>
 
         <div className="border-grey lg:border-1 lg:pl-8 max-w-[550px] w-full mx-auto lg:mx-0 mt-8 lg:mt-0">
-          <p className="text-dark-grey mb-2 text-sm md:text-base">
-            Blog Title
-          </p>
+          <p className="text-dark-grey mb-2 text-sm md:text-base">Blog Title</p>
           <input
             type="text"
             placeholder="Blog Title"
