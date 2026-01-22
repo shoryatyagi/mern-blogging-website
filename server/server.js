@@ -33,7 +33,7 @@ server.use(
     origin: [
       "http://localhost:5173",
       "http://127.0.0.1:5173",
-      "http://192.168.29.198:5173",
+      process.env.FRONTEND_DOMAIN,
     ],
     credentials: true,
   }),
