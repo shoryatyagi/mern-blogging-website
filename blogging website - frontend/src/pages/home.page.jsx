@@ -1,19 +1,24 @@
 import axios from "axios";
 import AnimationWrapper from "../common/page-animation";
 import InPageNavigation from "../components/inpage-navigation.component";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import Loader from "../components/loader.component";
 import BlogPostCard from "../components/blog-post.component";
 import MinimalBlogPost from "../components/nobanner-blog-post.component";
 import { activeTabRef } from "../components/inpage-navigation.component";
 import NoDataMessage from "../components/nodata.component";
 import { filterPaginationData } from "../common/filter-pagination-data";
-import LoadMoreDataBtn from "../components/load-more.component";
 
 const HomePage = () => {
   let [blogs, setBlog] = useState(null);
   let [trendingBlogs, setTrendingBlog] = useState(null);
   let [pageState, setPageState] = useState("home");
+  let [isLoadingMore, setIsLoadingMore] = useState(false);
+  let [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Refs for infinite scroll
+  const observerRef = useRef();
+  const lastBlogRef = useRef();
 
   let categories = [
     "programming",
@@ -39,9 +44,11 @@ const HomePage = () => {
         });
 
         setBlog(formatedData);
+        setIsLoadingMore(false);
       })
       .catch((err) => {
         console.log(err);
+        setIsLoadingMore(false);
       });
   };
 
@@ -61,9 +68,11 @@ const HomePage = () => {
         });
 
         setBlog(formatedData);
+        setIsLoadingMore(false);
       })
       .catch((err) => {
         console.log(err);
+        setIsLoadingMore(false);
       });
   };
 
@@ -77,6 +86,90 @@ const HomePage = () => {
         console.log(err);
       });
   };
+
+  // Pull to refresh - refresh all content
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    setBlog(null);
+    setTrendingBlog(null);
+
+    try {
+      // Fetch fresh data
+      const [latestRes, trendingRes] = await Promise.all([
+        axios.post(
+          import.meta.env.VITE_SERVER_DOMAIN +
+            (pageState === "home" ? "/latest-blogs" : "/search-blogs"),
+          pageState === "home" ? { page: 1 } : { tag: pageState, page: 1 },
+        ),
+        axios.get(import.meta.env.VITE_SERVER_DOMAIN + "/trending-blogs"),
+      ]);
+
+      const countRoute =
+        pageState === "home"
+          ? "/all-latest-blogs-count"
+          : "/search-blogs-count";
+      const data_to_send = pageState === "home" ? {} : { tag: pageState };
+
+      const formatedData = await filterPaginationData({
+        state: null,
+        data: latestRes.data.blogs,
+        page: 1,
+        countRoute,
+        data_to_send,
+        create_new_arr: true,
+      });
+
+      setBlog(formatedData);
+      setTrendingBlog(trendingRes.data.blogs);
+    } catch (err) {
+      console.log(err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [pageState]);
+
+  // Infinite scroll - load more when last item is visible
+  const loadMoreBlogs = useCallback(() => {
+    if (!blogs || isLoadingMore) return;
+    if (blogs.totalDocs <= blogs.results.length) return;
+
+    setIsLoadingMore(true);
+    const nextPage = blogs.page + 1;
+
+    if (pageState === "home") {
+      fetchLatestBlogs({ page: nextPage });
+    } else {
+      fetchBlogsByCategory({ page: nextPage });
+    }
+  }, [blogs, isLoadingMore, pageState]);
+
+  // Intersection Observer for infinite scroll
+  useEffect(() => {
+    if (isLoadingMore) return;
+
+    if (observerRef.current) observerRef.current.disconnect();
+
+    observerRef.current = new IntersectionObserver(
+      (entries) => {
+        if (
+          entries[0].isIntersecting &&
+          blogs &&
+          blogs.totalDocs > blogs.results.length
+        ) {
+          loadMoreBlogs();
+        }
+      },
+      { threshold: 0.1, rootMargin: "100px" },
+    );
+
+    if (lastBlogRef.current) {
+      observerRef.current.observe(lastBlogRef.current);
+    }
+
+    return () => {
+      if (observerRef.current) observerRef.current.disconnect();
+    };
+  }, [blogs, isLoadingMore, loadMoreBlogs]);
 
   const loadBlogByCategory = (e) => {
     let category = e.target.innerText.toLowerCase();
@@ -110,36 +203,84 @@ const HomePage = () => {
       <section className="h-cover flex justify-center gap-10">
         {/* latest blogs */}
         <div className="w-full px-4 md:px-0">
+          {/* Pull to refresh button */}
+          <div className="flex justify-center mb-4">
+            <button
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              className="flex items-center gap-2 px-4 py-2 text-dark-grey hover:bg-grey/30 rounded-full transition-all duration-200 disabled:opacity-50"
+            >
+              <i
+                className={`fi fi-rr-refresh ${isRefreshing ? "animate-spin" : ""}`}
+              ></i>
+              {isRefreshing ? "Refreshing..." : "Refresh Feed"}
+            </button>
+          </div>
+
           <InPageNavigation
             routes={[pageState, "trending blogs"]}
             defaultHidden={["trending blogs"]}
           >
             <>
+              {/* Refreshing indicator */}
+              {isRefreshing && (
+                <div className="flex justify-center py-4">
+                  <div className="animate-pulse text-dark-grey">
+                    Loading fresh content...
+                  </div>
+                </div>
+              )}
+
               {blogs == null ? (
                 <Loader />
               ) : blogs.results.length ? (
-                blogs.results.map((blog, i) => {
-                  return (
-                    <AnimationWrapper
-                      transition={{ duration: 1, delay: i * 0.1 }}
-                      key={i}
-                    >
-                      <BlogPostCard
-                        content={blog}
-                        author={blog.author.personal_info}
-                      />
-                    </AnimationWrapper>
-                  );
-                })
+                <>
+                  {blogs.results.map((blog, i) => {
+                    const isLastBlog = i === blogs.results.length - 1;
+                    return (
+                      <div
+                        key={blog.blog_id || i}
+                        ref={isLastBlog ? lastBlogRef : null}
+                      >
+                        <AnimationWrapper
+                          transition={{
+                            duration: 0.5,
+                            delay: i < 5 ? i * 0.1 : 0,
+                          }}
+                        >
+                          <BlogPostCard
+                            content={blog}
+                            author={blog.author.personal_info}
+                          />
+                        </AnimationWrapper>
+                      </div>
+                    );
+                  })}
+
+                  {/* Loading more indicator */}
+                  {isLoadingMore && (
+                    <div className="flex justify-center py-6">
+                      <Loader />
+                    </div>
+                  )}
+
+                  {/* End of feed message */}
+                  {blogs.totalDocs <= blogs.results.length &&
+                    blogs.results.length > 0 && (
+                      <div className="text-center py-6 text-dark-grey">
+                        <p>You've reached the end! 🎉</p>
+                        <button
+                          onClick={handleRefresh}
+                          className="mt-2 text-black hover:underline"
+                        >
+                          Refresh to see new posts
+                        </button>
+                      </div>
+                    )}
+                </>
               ) : (
                 <NoDataMessage message="No blogs published" />
               )}
-              <LoadMoreDataBtn
-                state={blogs}
-                fetchDataFun={
-                  pageState == "home" ? fetchLatestBlogs : fetchBlogsByCategory
-                }
-              />
             </>
 
             {trendingBlogs == null ? (
