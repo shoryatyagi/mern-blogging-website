@@ -2,7 +2,7 @@ import { useContext, useEffect } from "react";
 import { BlogContext } from "../pages/blog.page";
 import { Link } from "react-router-dom";
 import { UserContext } from "../App";
-import { Toaster, toast } from "react-hot-toast";
+import { toast } from "react-hot-toast";
 import axios from "axios";
 
 const BlogInteraction = () => {
@@ -88,7 +88,6 @@ const BlogInteraction = () => {
 
   return (
     <>
-      <Toaster />
       <hr className="border-grey my-2" />
 
       <div className="flex gap-4 md:gap-6 justify-between">

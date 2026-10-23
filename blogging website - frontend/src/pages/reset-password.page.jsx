@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import AnimationWrapper from "../common/page-animation";
 import InputBox from "../components/input.component";
-import { Toaster, toast } from "react-hot-toast";
+import { toast } from "react-hot-toast";
 
 const passwordRegex = /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,20}$/;
 
@@ -40,7 +40,6 @@ const ResetPassword = () => {
   return (
     <AnimationWrapper>
       <section className="h-cover flex items-center justify-center px-4">
-        <Toaster />
         <form ref={formRef} onSubmit={handleSubmit} className="w-full max-w-[400px]">
           <h1 className="text-3xl md:text-4xl font-gelasio text-center mb-5">Reset your password</h1>
           <p className="text-dark-grey text-center mb-10">

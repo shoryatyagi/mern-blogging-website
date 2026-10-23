@@ -2,7 +2,6 @@ import axios from "axios";
 import { useContext, useEffect, useState } from "react";
 import { UserContext } from "../App";
 import { filterPaginationData } from "../common/filter-pagination-data";
-import { Toaster } from "react-hot-toast";
 import InPageNavigation from "../components/inpage-navigation.component";
 import Loader from "../components/loader.component";
 import NoDataMessage from "../components/nodata.component";
@@ -97,8 +96,6 @@ const ManageBlogs = () => {
       <h1 className="max-md:hidden text-2xl md:text-3xl px-4 md:px-0">
         Manage Blogs
       </h1>
-
-      <Toaster />
 
       <div className="relative max-md:mt-5 md:mt-8 mb-6 md:mb-10 px-4 md:px-0">
         <input

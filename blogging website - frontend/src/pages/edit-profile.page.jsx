@@ -4,7 +4,7 @@ import axios from "axios";
 import { profileDataStructure } from "./profile.page";
 import AnimationWrapper from "../common/page-animation";
 import Loader from "../components/loader.component";
-import { Toaster, toast } from "react-hot-toast";
+import { toast } from "react-hot-toast";
 import InputBox from "../components/input.component";
 import { uploadImage } from "../common/aws";
 import { storeInSession } from "../common/session";
@@ -190,8 +190,6 @@ const EditProfile = () => {
         <Loader />
       ) : (
         <form ref={editProfileForm}>
-          <Toaster />
-
           <h1 className="max-md:hidden text-2xl md:text-3xl px-4 md:px-0">
             Edit Profile
           </h1>

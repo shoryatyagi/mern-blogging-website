@@ -1,4 +1,4 @@
-import { Toaster, toast } from "react-hot-toast";
+import { toast } from "react-hot-toast";
 import AnimationWrapper from "../common/page-animation";
 import { useContext } from "react";
 import { EditorContext } from "../pages/editor.pages";
@@ -131,8 +131,6 @@ const PublishForm = () => {
   return (
     <AnimationWrapper>
       <section className="w-screen min-h-screen grid items-center lg:grid-cols-2 py-16 lg:gap-4 !px-[5vw] md:!px-[7vw] lg:!px-[10vw]">
-        <Toaster />
-
         <button
           className="w-10 h-10 md:w-12 md:h-12 absolute right-4 md:right-[5vw] z-10 top-4 md:top-[5%] lg:top-[10%]"
           onClick={handleCloseEvent}

@@ -16,6 +16,7 @@ import Notifications from "./pages/notifications.page";
 import ManageBlogs from "./pages/manage-blogs.page";
 import ForgotPassword from "./pages/forgot-password.page";
 import ResetPassword from "./pages/reset-password.page";
+import { Toaster } from "react-hot-toast";
 
 export const UserContext = createContext({}) 
 
@@ -50,6 +51,7 @@ const App = () => {
     return (
         <ThemeContext.Provider value={{ theme, setTheme }}>
             <UserContext.Provider value={{userAuth, setUserAuth}}>
+            <Toaster position="top-center" />
             <Routes>
                 <Route path="/editor" element={<Editor />} />
                 <Route path="/editor/:blog_id" element={<Editor />} />

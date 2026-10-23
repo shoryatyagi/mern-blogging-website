@@ -3,7 +3,7 @@ import AnimationWrapper from "../common/page-animation";
 import InputBox from "../components/input.component";
 import googleIcon from "../imgs/google.png";
 import { Link, Navigate } from "react-router-dom";
-import { Toaster, toast } from "react-hot-toast";
+import { toast } from "react-hot-toast";
 import axios from "axios";
 import { storeInSession } from "../common/session";
 import { UserContext } from "../App";
@@ -18,7 +18,7 @@ const UserAuthForm = ({ type }) => {
   } = useContext(UserContext);
 
   const userAuthThroughServer = async (serverRoute, formData) => {
-    const isSignIn = serverRoute === "/signin";
+    const isSignIn = type === "sign-in";
     setIsLoading(true);
     const loadingToast = toast.loading(isSignIn ? "Signing you in…" : "Creating your account…");
     try {
@@ -35,12 +35,10 @@ const UserAuthForm = ({ type }) => {
       const action = isSignIn ? "Sign in" : "Sign up";
       const errorMessage =
         error.response?.data?.error ||
+        error.response?.data?.message ||
         `Unable to reach the server. Please try to ${isSignIn ? "sign in" : "sign up"} again.`;
-      toast.error(
-        `${action} failed: ${errorMessage}`
-      );
+      toast.error(`${action} failed: ${errorMessage}`);
     } finally {
-      toast.dismiss(loadingToast);
       setIsLoading(false);
     }
   };
@@ -106,7 +104,6 @@ const UserAuthForm = ({ type }) => {
   ) : (
     <AnimationWrapper keyValue={type}>
       <section className="h-cover flex items-center justify-center px-4">
-        <Toaster />
         <form ref={formRef} id="formElement" className="w-full max-w-[400px]" onSubmit={handleSubmit}>
           <h1 className="text-3xl md:text-4xl font-gelasio capitalize text-center mb-16 md:mb-24">
             {type == "sign-in" ? "Welcome Back" : "Join us today"}

@@ -1,7 +1,7 @@
 import { useContext, useRef } from "react";
 import AnimationWrapper from "../common/page-animation";
 import InputBox from "../components/input.component";
-import { Toaster, toast } from "react-hot-toast";
+import { toast } from "react-hot-toast";
 import axios from "axios";
 import { UserContext } from "../App"
 
@@ -57,7 +57,6 @@ const ChangePassword = () => {
 
     return (
         <AnimationWrapper>
-            <Toaster />
             <form ref={changePasswordForm}>
 
                 <h1 className="max-md:hidden">Change Password</h1>

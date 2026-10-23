@@ -6,7 +6,7 @@ import lightBanner from "../imgs/blog banner light.png";
 import darkBanner from "../imgs/blog banner dark.png";
 import { uploadImage } from "../common/aws";
 import { useContext, useEffect, useState } from "react";
-import { Toaster, toast } from "react-hot-toast";
+import { toast } from "react-hot-toast";
 import { EditorContext } from "../pages/editor.pages";
 import EditorJS from "@editorjs/editorjs";
 import { tools } from "./tools.component";
@@ -232,7 +232,6 @@ const BlogEditor = () => {
           </button>
         </div>
       </nav>
-      <Toaster />
       <AnimationWrapper>
         <section>
           <div className="mx-auto max-w-[900px] w-full">
