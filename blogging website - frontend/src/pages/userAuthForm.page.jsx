@@ -18,22 +18,26 @@ const UserAuthForm = ({ type }) => {
   } = useContext(UserContext);
 
   const userAuthThroughServer = async (serverRoute, formData) => {
+    const isSignIn = serverRoute === "/signin";
     setIsLoading(true);
-    const loadingToast = toast.loading(
-      serverRoute === "/signin" ? "Signing you in…" : "Creating your account…"
-    );
+    const loadingToast = toast.loading(isSignIn ? "Signing you in…" : "Creating your account…");
     try {
       const { data } = await axios.post(
         import.meta.env.VITE_SERVER_DOMAIN + serverRoute,
         formData
       );
+      toast.dismiss(loadingToast);
+      toast.success(isSignIn ? "Signed in successfully!" : "Account created successfully!");
       storeInSession("user", JSON.stringify(data));
       setUserAuth(data);
     } catch (error) {
       toast.dismiss(loadingToast);
-      toast.error(
+      const action = isSignIn ? "Sign in" : "Sign up";
+      const errorMessage =
         error.response?.data?.error ||
-          "Unable to reach the server. Check your connection and try again."
+        `Unable to reach the server. Please try to ${isSignIn ? "sign in" : "sign up"} again.`;
+      toast.error(
+        `${action} failed: ${errorMessage}`
       );
     } finally {
       toast.dismiss(loadingToast);
