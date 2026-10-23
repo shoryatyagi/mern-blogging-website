@@ -19,6 +19,9 @@ const UserAuthForm = ({ type }) => {
 
   const userAuthThroughServer = async (serverRoute, formData) => {
     setIsLoading(true);
+    const loadingToast = toast.loading(
+      serverRoute === "/signin" ? "Signing you in…" : "Creating your account…"
+    );
     try {
       const { data } = await axios.post(
         import.meta.env.VITE_SERVER_DOMAIN + serverRoute,
@@ -27,11 +30,13 @@ const UserAuthForm = ({ type }) => {
       storeInSession("user", JSON.stringify(data));
       setUserAuth(data);
     } catch (error) {
+      toast.dismiss(loadingToast);
       toast.error(
         error.response?.data?.error ||
           "Unable to reach the server. Check your connection and try again."
       );
     } finally {
+      toast.dismiss(loadingToast);
       setIsLoading(false);
     }
   };
@@ -98,24 +103,6 @@ const UserAuthForm = ({ type }) => {
     <AnimationWrapper keyValue={type}>
       <section className="h-cover flex items-center justify-center px-4">
         <Toaster />
-        {isLoading && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-5 backdrop-blur-sm"
-            role="status"
-            aria-live="polite"
-            aria-label={type === "sign-in" ? "Signing in" : "Creating your account"}
-          >
-            <div className="flex w-full max-w-sm flex-col items-center rounded-2xl bg-white px-8 py-9 text-center shadow-2xl">
-              <span className="mb-5 h-12 w-12 animate-spin rounded-full border-4 border-grey border-t-purple" />
-              <h2 className="font-gelasio text-2xl font-bold text-black">
-                {type === "sign-in" ? "Signing you in" : "Creating your account"}
-              </h2>
-              <p className="mt-2 text-dark-grey">
-                {type === "sign-in" ? "Welcome back to Convey…" : "Getting your Convey account ready…"}
-              </p>
-            </div>
-          </div>
-        )}
         <form ref={formRef} id="formElement" className="w-full max-w-[400px]" onSubmit={handleSubmit}>
           <h1 className="text-3xl md:text-4xl font-gelasio capitalize text-center mb-16 md:mb-24">
             {type == "sign-in" ? "Welcome Back" : "Join us today"}
