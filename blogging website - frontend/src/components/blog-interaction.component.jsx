@@ -1,12 +1,12 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect } from "react";
 import { BlogContext } from "../pages/blog.page";
 import { Link } from "react-router-dom";
 import { UserContext } from "../App";
 import { toast } from "react-hot-toast";
 import axios from "axios";
+import { updateCachedBlogActivity } from "../common/blog-activity-cache";
 
 const BlogInteraction = () => {
-  const [likePending, setLikePending] = useState(false);
   let {
     blog,
     blog: {
@@ -21,6 +21,8 @@ const BlogInteraction = () => {
     setBlog,
     islikedByUser,
     setLikedByUser,
+    likePending,
+    setLikePending,
     setCommentsWrapper,
   } = useContext(BlogContext);
 
@@ -81,6 +83,16 @@ const BlogInteraction = () => {
           }
         );
         setLikedByUser(Boolean(data.liked_by_user));
+        const authoritativeActivity = {
+          total_likes: data.total_likes,
+          activityUpdatedAt: data.activityUpdatedAt,
+        };
+        setBlog((currentBlog) => ({
+          ...currentBlog,
+          activity: { ...currentBlog.activity, total_likes: data.total_likes },
+          activityUpdatedAt: data.activityUpdatedAt,
+        }));
+        updateCachedBlogActivity(blog_id, authoritativeActivity);
       } catch (error) {
         setLikedByUser(wasLiked);
         setBlog((currentBlog) => ({

@@ -77,6 +77,7 @@ const BlogPage = () => {
   const [similarBlogs, setSimilarBlogs] = useState(() => initialCache?.similarBlogs || null);
   const [loading, setLoading] = useState(() => !initialCache?.blog);
   const [islikedByUser, setLikedByUser] = useState(false);
+  const [likePending, setLikePending] = useState(false);
   const [commentsWrapper, setCommentsWrapper] = useState(false);
   const [totalParentCommentsLoaded, setTotalParentCommentsLoaded] = useState(0);
   const [notFound, setNotFound] = useState(false);
@@ -219,6 +220,8 @@ const BlogPage = () => {
             setBlog: updateBlog,
             islikedByUser,
             setLikedByUser,
+            likePending,
+            setLikePending,
             commentsWrapper,
             setCommentsWrapper,
             totalParentCommentsLoaded,

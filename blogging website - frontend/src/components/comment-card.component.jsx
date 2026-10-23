@@ -53,7 +53,8 @@ const CommentCard = ({ index, leftVal, commentData }) => {
     return startingPoint;
   };
 
-  const removeCommentsCards = (startingPoint, isDelete = false) => {
+  const removeCommentsCards = (startingPoint, isDelete = false, latestActivity = null) => {
+    const { activityUpdatedAt, ...activityCounts } = latestActivity || {};
     if (commentsArr[startingPoint]) {
       while (
         commentsArr[startingPoint].childrenLevel > commentData.childrenLevel
@@ -90,10 +91,13 @@ const CommentCard = ({ index, leftVal, commentData }) => {
       comments: { results: commentsArr },
       activity: {
         ...activity,
-        total_parent_comments:
-          total_parent_comments -
-          (commentData.childrenLevel == 0 && isDelete ? 1 : 0),
+        ...activityCounts,
+        total_parent_comments: activityCounts.total_parent_comments ??
+          total_parent_comments - (commentData.childrenLevel == 0 && isDelete ? 1 : 0),
+        total_comments: activityCounts.total_comments ??
+          Math.max(0, (activity.total_comments || 0) - (isDelete ? 1 : 0)),
       },
+      activityUpdatedAt: activityUpdatedAt || blog.activityUpdatedAt,
     });
   };
 
@@ -141,9 +145,9 @@ const CommentCard = ({ index, leftVal, commentData }) => {
           },
         }
       )
-      .then(() => {
+      .then(({ data }) => {
         e.target.removeAttribute("disabled");
-        removeCommentsCards(index + 1, true);
+        removeCommentsCards(index + 1, true, data.activity);
       })
       .catch((err) => {
         console.log(err);

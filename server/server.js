@@ -164,6 +164,25 @@ const createMailTransporter = () => {
 };
 const mailTransporter = createMailTransporter();
 
+const refreshBlogCommentCounts = async (blogId) => {
+  const [totalComments, totalParentComments] = await Promise.all([
+    Comment.countDocuments({ blog_id: blogId }),
+    Comment.countDocuments({ blog_id: blogId, isReply: false }),
+  ]);
+  const activityUpdatedAt = new Date();
+  await Blog.updateOne(
+    { _id: blogId },
+    {
+      $set: {
+        "activity.total_comments": totalComments,
+        "activity.total_parent_comments": totalParentComments,
+        activityUpdatedAt,
+      },
+    },
+  );
+  return { total_comments: totalComments, total_parent_comments: totalParentComments, activityUpdatedAt };
+};
+
 const normalizeHeaderLevels = (content) => {
   if (Array.isArray(content)) return content.map(normalizeHeaderLevels);
   if (!content || typeof content !== "object" || !Array.isArray(content.blocks)) return content;
@@ -912,23 +931,28 @@ server.post("/like-blog", verifyJWT, async (req, res) => {
     if (!blog || blog.draft) return res.status(404).json({ error: "Blog not found" });
     const likeFilter = { type: "like", user: req.user, blog: blog._id };
     if (islikedByUser) {
-      const removed = await Notification.findOneAndDelete(likeFilter);
-      if (removed) await Blog.updateOne(
-        { _id: blog._id },
-        { $inc: { "activity.total_likes": -1 }, $set: { activityUpdatedAt: new Date() } },
-      );
-      return res.status(200).json({ liked_by_user: false });
+      await Notification.findOneAndDelete(likeFilter);
+    } else {
+      try {
+        await Notification.create({ ...likeFilter, notification_for: blog.author });
+      } catch (err) {
+        if (err.code !== 11000) throw err;
+      }
     }
-    try {
-      await Notification.create({ ...likeFilter, notification_for: blog.author });
-      await Blog.updateOne(
-        { _id: blog._id },
-        { $inc: { "activity.total_likes": 1 }, $set: { activityUpdatedAt: new Date() } },
-      );
-    } catch (err) {
-      if (err.code !== 11000) throw err;
-    }
-    return res.status(200).json({ liked_by_user: true });
+    const [likedByUser, totalLikes] = await Promise.all([
+      Notification.exists(likeFilter),
+      Notification.countDocuments({ type: "like", blog: blog._id }),
+    ]);
+    const activityUpdatedAt = new Date();
+    await Blog.updateOne(
+      { _id: blog._id },
+      { $set: { "activity.total_likes": totalLikes, activityUpdatedAt } },
+    );
+    return res.status(200).json({
+      liked_by_user: Boolean(likedByUser),
+      total_likes: totalLikes,
+      activityUpdatedAt,
+    });
   } catch (err) {
     return res.status(500).json({ error: "Could not update like" });
   }
@@ -984,7 +1008,8 @@ server.post("/add-comment", verifyJWT, rateLimit({ windowMs: 60_000, max: 30, ke
         ...(parentComment ? { replied_on_comment: parentComment._id } : {}),
       }),
     ]);
-    return res.status(200).json({ comment: commentDoc.comment, commentedAt: commentDoc.commentedAt, _id: commentDoc._id, user_id: req.user, children: commentDoc.children });
+    const activity = await refreshBlogCommentCounts(blog._id);
+    return res.status(200).json({ comment: commentDoc.comment, commentedAt: commentDoc.commentedAt, _id: commentDoc._id, user_id: req.user, children: commentDoc.children, activity });
   } catch (err) {
     console.error("Comment creation failed:", err.message);
     return res.status(500).json({ error: "Could not add comment" });
@@ -1078,7 +1103,8 @@ server.post("/delete-comment", verifyJWT, async (req, res) => {
       }),
       comment.parent ? Comment.updateOne({ _id: comment.parent }, { $pull: { children: { $in: removedIds } } }) : Promise.resolve(),
     ]);
-    return res.status(200).json({ status: "done" });
+    const activity = await refreshBlogCommentCounts(comment.blog_id);
+    return res.status(200).json({ status: "done", activity });
   } catch (err) {
     console.error("Comment deletion failed:", err.message);
     return res.status(500).json({ error: "Could not delete comment" });

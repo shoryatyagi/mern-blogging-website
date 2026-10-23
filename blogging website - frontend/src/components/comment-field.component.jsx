@@ -61,7 +61,17 @@ const CommentField = ({ action, index = undefined, replyingTo = undefined, setRe
 
             let parentCommentIncrementval = replyingTo ? 0 : 1;
 
-            setBlog({ ...blog, comments: { ...comments, results: newCommentArr }, activity : { ...activity, total_comments: total_comments + 1, total_parent_comments: total_parent_comments + parentCommentIncrementval } })
+            const nextActivity = data.activity || {
+                total_comments: total_comments + 1,
+                total_parent_comments: total_parent_comments + parentCommentIncrementval,
+            };
+            const { activityUpdatedAt, ...activityCounts } = nextActivity;
+            setBlog({
+                ...blog,
+                comments: { ...comments, results: newCommentArr },
+                activity: { ...activity, ...activityCounts },
+                activityUpdatedAt: activityUpdatedAt || blog.activityUpdatedAt,
+            });
 
             setTotalParentCommentsLoaded(preVal => preVal + parentCommentIncrementval)
 

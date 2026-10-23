@@ -24,13 +24,22 @@ let lastFeedPageState = readSessionValue("blog-home-feed-state", "home");
 let lastHomeScrollY = readSessionValue("blog-home-scroll-y", 0);
 
 const readFeedCache = (key) => {
-  const inMemory = feedCache.get(key);
-  if (inMemory) return inMemory;
   const fromSession = readSessionValue(`blog-home-feed-${key}`, null);
-  if (fromSession?.blogs) feedCache.set(key, fromSession);
-  return fromSession;
+  if (fromSession?.blogs) {
+    feedCache.set(key, fromSession);
+    return fromSession;
+  }
+  return feedCache.get(key) || null;
 };
 const isFresh = (entry) => entry && Date.now() - entry.updatedAt < FEED_CACHE_TTL;
+const readTrendingCache = () => {
+  const persisted = readSessionValue("blog-home-trending", null);
+  if (persisted?.data) {
+    trendingCache = persisted;
+    return persisted;
+  }
+  return trendingCache;
+};
 const writeFeedCache = (key, blogs) => {
   const entry = { blogs, updatedAt: Date.now() };
   feedCache.set(key, entry);
@@ -46,9 +55,7 @@ const HomePage = () => {
   const [hadCachedFeedOnEntry] = useState(() => Boolean(initialFeed));
   let [blogs, setBlog] = useState(() => initialFeed?.blogs || null);
   let [trendingBlogs, setTrendingBlog] = useState(() =>
-    isFresh(trendingCache)
-      ? trendingCache.data
-      : readSessionValue("blog-home-trending", null)?.data || null,
+    isFresh(readTrendingCache()) ? readTrendingCache().data : null,
   );
   let [pageState, setPageState] = useState(lastFeedPageState);
   let [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -256,10 +263,11 @@ const HomePage = () => {
       }
     }
 
-    if (!isFresh(trendingCache)) {
+    const cachedTrending = readTrendingCache();
+    if (!isFresh(cachedTrending)) {
       fetchTrendingBlogs();
-    } else if (!trendingBlogs) {
-      setTrendingBlog(trendingCache.data);
+    } else {
+      setTrendingBlog(cachedTrending.data);
     }
   }, [pageState]);
 
