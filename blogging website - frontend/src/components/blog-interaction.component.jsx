@@ -30,6 +30,7 @@ const BlogInteraction = () => {
 
   useEffect(() => {
     if (access_token) {
+      let isCurrent = true;
       //make req to server to get like info
       axios
         .post(
@@ -42,13 +43,17 @@ const BlogInteraction = () => {
           }
         )
         .then(({ data: { result } }) => {
-          setLikedByUser(Boolean(result));
+          if (isCurrent) setLikedByUser(Boolean(result));
         })
         .catch((err) => {
           console.log(err);
         });
+      return () => {
+        isCurrent = false;
+      };
     }
-  }, []);
+    setLikedByUser(false);
+  }, [access_token, _id, setLikedByUser]);
 
   const handleLike = () => {
     if (access_token) {

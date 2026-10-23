@@ -332,7 +332,7 @@ server.post("/forgot-password", rateLimit({ windowMs: 15 * 60_000, max: 5 }), as
     const resetUrl = `${process.env.FRONTEND_DOMAIN.replace(/\/$/, "")}/reset-password?token=${resetToken}`;
     try {
       await mailTransporter.sendMail({
-        from: `Your Blog <${process.env.MAIL_USER}>`,
+        from: `Convey <${process.env.MAIL_USER}>`,
         to: email,
         subject: "Reset your password",
         text: `We received a request to reset your password. Open this link within one hour: ${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
@@ -343,7 +343,7 @@ server.post("/forgot-password", rateLimit({ windowMs: 15 * 60_000, max: 5 }), as
             <body style="margin:0;padding:32px 12px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#171717;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e5e5;border-radius:16px;overflow:hidden;">
                 <tr><td style="padding:28px 32px;border-bottom:1px solid #eeeeee;">
-                  <div style="font-family:Georgia,serif;font-size:24px;font-weight:bold;color:#171717;">Your Blog</div>
+                  <div style="font-family:Georgia,serif;font-size:24px;font-weight:bold;color:#171717;">Convey</div>
                   <div style="margin-top:6px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#737373;">Account security</div>
                 </td></tr>
                 <tr><td style="padding:32px;">
@@ -357,7 +357,7 @@ server.post("/forgot-password", rateLimit({ windowMs: 15 * 60_000, max: 5 }), as
                   <p style="margin:0;font-size:12px;line-height:1.6;color:#a3a3a3;">If the button doesn’t work, copy and paste this link into your browser:<br><a href="${escapeHtml(resetUrl)}" style="color:#525252;word-break:break-all;">${escapeHtml(resetUrl)}</a></p>
                 </td></tr>
               </table>
-              <p style="margin:18px auto 0;max-width:560px;text-align:center;font-size:12px;color:#a3a3a3;">Your Blog · Password reset request</p>
+              <p style="margin:18px auto 0;max-width:560px;text-align:center;font-size:12px;color:#a3a3a3;">Convey · Password reset request</p>
             </body>
           </html>
         `,

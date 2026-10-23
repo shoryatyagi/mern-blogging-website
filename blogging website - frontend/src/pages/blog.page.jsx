@@ -1,5 +1,5 @@
 import axios from "axios";
-import { createContext, useEffect, useState } from "react";
+import { createContext, useEffect, useLayoutEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import AnimationWrapper from "../common/page-animation";
 import Loader from "../components/loader.component";
@@ -23,12 +23,44 @@ export const blogStructure = {
 
 export const BlogContext = createContext({});
 
+const BLOG_CACHE_TTL = 10 * 60 * 1000;
+const blogCache = new Map();
+
+const readBlogCache = (blogId) => {
+  const memoryEntry = blogCache.get(blogId);
+  if (memoryEntry) return memoryEntry.blog?.draft ? null : memoryEntry;
+  try {
+    const storedEntry = sessionStorage.getItem(`blog-detail-${blogId}`);
+    const entry = storedEntry ? JSON.parse(storedEntry) : null;
+    if (entry?.blog?.draft) {
+      sessionStorage.removeItem(`blog-detail-${blogId}`);
+      return null;
+    }
+    if (entry?.blog) blogCache.set(blogId, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+};
+
+const writeBlogCache = (blogId, entry) => {
+  if (entry.blog?.draft) return;
+  const cacheEntry = { ...entry, updatedAt: Date.now() };
+  blogCache.set(blogId, cacheEntry);
+  try {
+    sessionStorage.setItem(`blog-detail-${blogId}`, JSON.stringify(cacheEntry));
+  } catch {
+    // Keep the in-memory blog cache when session storage is full or unavailable.
+  }
+};
+
 const BlogPage = () => {
   let { blog_id } = useParams();
 
-  const [blog, setBlog] = useState(blogStructure);
-  const [similarBlogs, setSimilarBlogs] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const initialCache = readBlogCache(blog_id);
+  const [blog, setBlog] = useState(() => initialCache?.blog || blogStructure);
+  const [similarBlogs, setSimilarBlogs] = useState(() => initialCache?.similarBlogs || null);
+  const [loading, setLoading] = useState(() => !initialCache?.blog);
   const [islikedByUser, setLikedByUser] = useState(false);
   const [commentsWrapper, setCommentsWrapper] = useState(false);
   const [totalParentCommentsLoaded, setTotalParentCommentsLoaded] = useState(0);
@@ -44,10 +76,22 @@ const BlogPage = () => {
     publishedAt,
   } = blog;
 
-  const fetchBlog = () => {
+  const updateBlog = (nextBlog) => {
+    setBlog((currentBlog) => {
+      const updatedBlog = typeof nextBlog === "function" ? nextBlog(currentBlog) : nextBlog;
+      if (updatedBlog?._id) {
+        const cached = readBlogCache(blog_id);
+        writeBlogCache(blog_id, { ...cached, blog: updatedBlog, similarBlogs: cached?.similarBlogs || similarBlogs });
+      }
+      return updatedBlog;
+    });
+  };
+
+  const fetchBlog = (isCurrent) => {
     axios
       .post(import.meta.env.VITE_SERVER_DOMAIN + "/get-blog", { blog_id })
       .then(async ({ data: { blog } }) => {
+        if (!isCurrent()) return;
         if (!blog) {
           setNotFound(true);
           setLoading(false);
@@ -56,9 +100,17 @@ const BlogPage = () => {
         
         blog.comments = await fetchComments({
           blog_id: blog._id,
-          setParentCommentCountFun: setTotalParentCommentsLoaded,
+          setParentCommentCountFun: (updateCount) => {
+            if (!isCurrent()) return;
+            setTotalParentCommentsLoaded(
+              typeof updateCount === "function" ? updateCount(0) : updateCount,
+            );
+          },
         });
+        if (!isCurrent()) return;
         setBlog(blog);
+        writeBlogCache(blog_id, { blog, similarBlogs });
+        setLoading(false);
 
         axios
           .post(import.meta.env.VITE_SERVER_DOMAIN + "/search-blogs", {
@@ -67,20 +119,42 @@ const BlogPage = () => {
             eliminate_blog: blog_id,
           })
           .then(({ data }) => {
+            if (!isCurrent()) return;
             setSimilarBlogs(data.blogs);
+            const latestBlog = readBlogCache(blog_id)?.blog || blog;
+            writeBlogCache(blog_id, { blog: latestBlog, similarBlogs: data.blogs });
           });
-        setLoading(false);
       })
       .catch((err) => {
+        if (!isCurrent()) return;
         console.log(err);
-        setNotFound(true);
+        if (!readBlogCache(blog_id)?.blog) setNotFound(true);
         setLoading(false);
       });
   };
 
-  useEffect(() => {
-    resetStates();
-    fetchBlog();
+  useLayoutEffect(() => {
+    let current = true;
+    const cached = readBlogCache(blog_id);
+    const hasCachedBlog = Boolean(cached?.blog);
+
+    if (hasCachedBlog) {
+      setBlog(cached.blog);
+      setSimilarBlogs(cached.similarBlogs || null);
+      setTotalParentCommentsLoaded(cached.blog.comments?.results?.length || 0);
+      setLoading(false);
+      setNotFound(false);
+    } else {
+      resetStates();
+    }
+
+    if (!hasCachedBlog || Date.now() - cached.updatedAt >= BLOG_CACHE_TTL) {
+      fetchBlog(() => current);
+    }
+
+    return () => {
+      current = false;
+    };
   }, [blog_id]);
 
   // Lock body scroll when comments are open on mobile
@@ -117,7 +191,7 @@ const BlogPage = () => {
         <BlogContext.Provider
           value={{
             blog,
-            setBlog,
+            setBlog: updateBlog,
             islikedByUser,
             setLikedByUser,
             commentsWrapper,
