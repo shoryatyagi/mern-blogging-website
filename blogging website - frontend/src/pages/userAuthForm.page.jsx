@@ -1,4 +1,4 @@
-import { useContext, useRef } from "react";
+import { useContext, useRef, useState } from "react";
 import AnimationWrapper from "../common/page-animation";
 import InputBox from "../components/input.component";
 import googleIcon from "../imgs/google.png";
@@ -10,22 +10,30 @@ import { UserContext } from "../App";
 import { authWithGoogle } from "../common/firebase";
 
 const UserAuthForm = ({ type }) => {
+  const formRef = useRef(null);
+  const [isLoading, setIsLoading] = useState(false);
   let {
     userAuth: { access_token },
     setUserAuth,
   } = useContext(UserContext);
 
-  const userAuthThroughServer = (serverRoute, formData) => {
-    axios
-      .post(import.meta.env.VITE_SERVER_DOMAIN + serverRoute, formData)
-      .then(({ data }) => {
-        storeInSession("user", JSON.stringify(data));
-
-        setUserAuth(data);
-      })
-      .catch(({ response }) => {
-        toast.error(response.data.error);
-      });
+  const userAuthThroughServer = async (serverRoute, formData) => {
+    setIsLoading(true);
+    try {
+      const { data } = await axios.post(
+        import.meta.env.VITE_SERVER_DOMAIN + serverRoute,
+        formData
+      );
+      storeInSession("user", JSON.stringify(data));
+      setUserAuth(data);
+    } catch (error) {
+      toast.error(
+        error.response?.data?.error ||
+          "Unable to reach the server. Check your connection and try again."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleSubmit = (e) => {
@@ -37,7 +45,7 @@ const UserAuthForm = ({ type }) => {
     let passwordRegex = /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,20}$/; // regex for password
 
     //formData
-    let form = new FormData(formElement);
+    let form = new FormData(formRef.current);
     let formData = {};
 
     for (let [key, value] of form.entries()) {
@@ -64,7 +72,7 @@ const UserAuthForm = ({ type }) => {
       );
     }
 
-    userAuthThroughServer(serverRoute, formData);
+    void userAuthThroughServer(serverRoute, formData);
   };
 
   const handleGoogleAuth = (e) => {
@@ -90,7 +98,25 @@ const UserAuthForm = ({ type }) => {
     <AnimationWrapper keyValue={type}>
       <section className="h-cover flex items-center justify-center px-4">
         <Toaster />
-        <form id="formElement" className="w-full max-w-[400px]">
+        {isLoading && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-5 backdrop-blur-sm"
+            role="status"
+            aria-live="polite"
+            aria-label={type === "sign-in" ? "Signing in" : "Creating your account"}
+          >
+            <div className="flex w-full max-w-sm flex-col items-center rounded-2xl bg-white px-8 py-9 text-center shadow-2xl">
+              <span className="mb-5 h-12 w-12 animate-spin rounded-full border-4 border-grey border-t-purple" />
+              <h2 className="font-gelasio text-2xl font-bold text-black">
+                {type === "sign-in" ? "Signing you in" : "Creating your account"}
+              </h2>
+              <p className="mt-2 text-dark-grey">
+                {type === "sign-in" ? "Welcome back to Convey…" : "Getting your Convey account ready…"}
+              </p>
+            </div>
+          </div>
+        )}
+        <form ref={formRef} id="formElement" className="w-full max-w-[400px]" onSubmit={handleSubmit}>
           <h1 className="text-3xl md:text-4xl font-gelasio capitalize text-center mb-16 md:mb-24">
             {type == "sign-in" ? "Welcome Back" : "Join us today"}
           </h1>
@@ -123,9 +149,9 @@ const UserAuthForm = ({ type }) => {
           <button
             className="btn-dark center mt-14"
             type="submit"
-            onClick={handleSubmit}
+            disabled={isLoading}
           >
-            {type.replace("-", " ")}
+            {isLoading ? "Please wait…" : type.replace("-", " ")}
           </button>
 
           {type === "sign-in" && (
@@ -144,7 +170,9 @@ const UserAuthForm = ({ type }) => {
 
           <button
             className="btn-dark flex items-center justify-center gap-4 w-[90%] center"
+            type="button"
             onClick={handleGoogleAuth}
+            disabled={isLoading}
           >
             <img src={googleIcon} className="w-5" />
             Continue with Google
