@@ -9,16 +9,36 @@ import { activeTabRef } from "../components/inpage-navigation.component";
 import NoDataMessage from "../components/nodata.component";
 import { filterPaginationData } from "../common/filter-pagination-data";
 
-const FEED_CACHE_TTL = 2 * 60 * 1000;
+const FEED_CACHE_TTL = 10 * 60 * 1000;
 const feedCache = new Map();
 let trendingCache = { data: null, updatedAt: 0 };
-let lastFeedPageState = "home";
-let lastHomeScrollY = 0;
+const readSessionValue = (key, fallback) => {
+  try {
+    const value = sessionStorage.getItem(key);
+    return value ? JSON.parse(value) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+let lastFeedPageState = readSessionValue("blog-home-feed-state", "home");
+let lastHomeScrollY = readSessionValue("blog-home-scroll-y", 0);
 
-const readFeedCache = (key) => feedCache.get(key) || null;
+const readFeedCache = (key) => {
+  const inMemory = feedCache.get(key);
+  if (inMemory) return inMemory;
+  const fromSession = readSessionValue(`blog-home-feed-${key}`, null);
+  if (fromSession?.blogs) feedCache.set(key, fromSession);
+  return fromSession;
+};
 const isFresh = (entry) => entry && Date.now() - entry.updatedAt < FEED_CACHE_TTL;
 const writeFeedCache = (key, blogs) => {
-  feedCache.set(key, { blogs, updatedAt: Date.now() });
+  const entry = { blogs, updatedAt: Date.now() };
+  feedCache.set(key, entry);
+  try {
+    sessionStorage.setItem(`blog-home-feed-${key}`, JSON.stringify(entry));
+  } catch {
+    // Keep the in-memory cache when browser storage is unavailable or full.
+  }
 };
 
 const HomePage = () => {
@@ -26,7 +46,9 @@ const HomePage = () => {
   const [hadCachedFeedOnEntry] = useState(() => Boolean(initialFeed));
   let [blogs, setBlog] = useState(() => initialFeed?.blogs || null);
   let [trendingBlogs, setTrendingBlog] = useState(() =>
-    isFresh(trendingCache) ? trendingCache.data : null,
+    isFresh(trendingCache)
+      ? trendingCache.data
+      : readSessionValue("blog-home-trending", null)?.data || null,
   );
   let [pageState, setPageState] = useState(lastFeedPageState);
   let [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -100,6 +122,11 @@ const HomePage = () => {
       .then(({ data }) => {
         setTrendingBlog(data.blogs);
         trendingCache = { data: data.blogs, updatedAt: Date.now() };
+        try {
+          sessionStorage.setItem("blog-home-trending", JSON.stringify(trendingCache));
+        } catch {
+          // The network cache remains available if session storage is full.
+        }
       })
       .catch((err) => {
         console.log(err);
@@ -142,6 +169,11 @@ const HomePage = () => {
       setTrendingBlog(trendingRes.data.blogs);
       writeFeedCache(pageState, formatedData);
       trendingCache = { data: trendingRes.data.blogs, updatedAt: Date.now() };
+      try {
+        sessionStorage.setItem("blog-home-trending", JSON.stringify(trendingCache));
+      } catch {
+        // The feed still works when browser storage is unavailable.
+      }
     } catch (err) {
       console.log(err);
     } finally {
@@ -207,6 +239,11 @@ const HomePage = () => {
 
   useEffect(() => {
     lastFeedPageState = pageState;
+    try {
+      sessionStorage.setItem("blog-home-feed-state", JSON.stringify(pageState));
+    } catch {
+      // Keep the current feed state in memory when browser storage is unavailable.
+    }
     activeTabRef.current.click();
 
     const cachedFeed = readFeedCache(pageState);
@@ -229,6 +266,11 @@ const HomePage = () => {
   useEffect(() => {
     const saveScrollPosition = () => {
       lastHomeScrollY = window.scrollY;
+      try {
+        sessionStorage.setItem("blog-home-scroll-y", JSON.stringify(lastHomeScrollY));
+      } catch {
+        // Scroll restoration still works for this page visit using the in-memory value.
+      }
     };
     window.addEventListener("scroll", saveScrollPosition, { passive: true });
     return () => {

@@ -14,6 +14,8 @@ import ChangePassword from "./pages/change-password.page";
 import EditProfile from "./pages/edit-profile.page";
 import Notifications from "./pages/notifications.page";
 import ManageBlogs from "./pages/manage-blogs.page";
+import ForgotPassword from "./pages/forgot-password.page";
+import ResetPassword from "./pages/reset-password.page";
 
 export const UserContext = createContext({}) 
 
@@ -63,6 +65,8 @@ const App = () => {
                     </Route>
                     <Route path="signin" element={<UserAuthForm type="sign-in" />} />
                     <Route path="signup" element={<UserAuthForm type="sign-up" />} />
+                    <Route path="forgot-password" element={<ForgotPassword />} />
+                    <Route path="reset-password" element={<ResetPassword />} />
                     <Route path="search/:query" element={<SearchPage />} />
                     <Route path="user/:id" element={<ProfilePage />} />
                     <Route path="blog/:blog_id" element={<BlogPage />} />

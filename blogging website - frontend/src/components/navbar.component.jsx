@@ -23,27 +23,42 @@ const Navbar = () => {
   // const profile_img = userAuth?.profile_img;
 
   const {
-    userAuth,
     userAuth: { access_token, profile_img, new_notification_available },
     setUserAuth,
   } = useContext(UserContext);
 
   useEffect(() => {
-    if (access_token) {
-      axios
-        .get(import.meta.env.VITE_SERVER_DOMAIN + "/new-notification", {
-          headers: {
-            Authorization: `Bearer ${access_token}`,
-          },
-        })
-        .then(({ data }) => {
-          setUserAuth({ ...userAuth, ...data });
-        })
-        .catch((err) => {
-          console.log(err);
+    if (!access_token) return;
+
+    let isActive = true;
+    const checkForNotifications = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const { data } = await axios.get(
+          import.meta.env.VITE_SERVER_DOMAIN + "/new-notification",
+          { headers: { Authorization: `Bearer ${access_token}` } },
+        );
+        if (!isActive) return;
+        setUserAuth((current) => {
+          if (current.new_notification_available === data.new_notification_available) return current;
+          const updated = { ...current, ...data };
+          storeInSession("user", JSON.stringify(updated));
+          return updated;
         });
-    }
-  }, [access_token]);
+      } catch (err) {
+        console.log(err);
+      }
+    };
+
+    checkForNotifications();
+    const intervalId = window.setInterval(checkForNotifications, 15000);
+    document.addEventListener("visibilitychange", checkForNotifications);
+    return () => {
+      isActive = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", checkForNotifications);
+    };
+  }, [access_token, setUserAuth]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {

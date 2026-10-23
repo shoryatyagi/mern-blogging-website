@@ -19,6 +19,8 @@ const userSchema = mongoose.Schema({
             unique: true
         },
         password: String,
+        password_reset_token_hash: String,
+        password_reset_expires_at: Date,
         username: {
             type: String,
             minlength: [3, 'Username must be 3 letters long'],

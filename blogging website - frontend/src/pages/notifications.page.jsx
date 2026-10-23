@@ -58,6 +58,40 @@ const Notifications = () => {
     }
   }, [access_token, filter]);
 
+  useEffect(() => {
+    if (!access_token || notifications == null) return;
+
+    const refreshLatestNotifications = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const { data: { notifications: latest } } = await axios.post(
+          import.meta.env.VITE_SERVER_DOMAIN + "/notifications",
+          { page: 1, filter },
+          { headers: { Authorization: `Bearer ${access_token}` } },
+        );
+        const refreshed = await filterPaginationData({
+          state: null,
+          data: latest,
+          page: 1,
+          countRoute: "/all-notifications-count",
+          data_to_send: { filter },
+          user: access_token,
+          create_new_arr: true,
+        });
+        setNotifications(refreshed);
+      } catch (err) {
+        console.log(err);
+      }
+    };
+
+    const intervalId = window.setInterval(refreshLatestNotifications, 15000);
+    document.addEventListener("visibilitychange", refreshLatestNotifications);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshLatestNotifications);
+    };
+  }, [access_token, filter, notifications !== null]);
+
   const handleFilter = (e) => {
     let btn = e.target;
 

@@ -4,6 +4,8 @@ import "dotenv/config";
 import bcrypt from "bcrypt";
 import { nanoid } from "nanoid";
 import jwt from "jsonwebtoken";
+import { createHash, randomBytes } from "node:crypto";
+import nodemailer from "nodemailer";
 import cors from "cors";
 import admin from "firebase-admin";
 import { getAuth } from "firebase-admin/auth";
@@ -137,6 +139,30 @@ const rateLimit = ({ windowMs, max, key = (req) => req.ip }) => (req, res, next)
 const isNonEmptyString = (value, maxLength = 10000) =>
   typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeHtml = (value = "") => String(value).replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+}[character]));
+
+const createMailTransporter = () => {
+  if (!process.env.MAIL_HOST || !process.env.MAIL_USER || !process.env.MAIL_PASS) {
+    return null;
+  }
+
+  return nodemailer.createTransport({
+    host: process.env.MAIL_HOST,
+    port: 587,
+    secure: false,
+    auth: {
+      user: process.env.MAIL_USER,
+      pass: process.env.MAIL_PASS,
+    },
+  });
+};
+const mailTransporter = createMailTransporter();
 
 const normalizeHeaderLevels = (content) => {
   if (Array.isArray(content)) return content.map(normalizeHeaderLevels);
@@ -278,6 +304,105 @@ server.post("/signin", rateLimit({ windowMs: 15 * 60_000, max: 20 }), (req, res)
       console.log(err.message);
       return res.status(500).json({ error: err.message });
     });
+});
+
+const passwordResetAcceptedMessage = "If an account exists for that email, a password reset link has been sent.";
+
+server.post("/forgot-password", rateLimit({ windowMs: 15 * 60_000, max: 5 }), async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (!isNonEmptyString(email, 254) || !emailRegex.test(email)) {
+    return res.status(400).json({ error: "Enter a valid email address" });
+  }
+  if (!mailTransporter || !process.env.FRONTEND_DOMAIN) {
+    return res.status(503).json({ error: "Password recovery email is not configured yet" });
+  }
+
+  try {
+    const user = await User.findOne({ "personal_info.email": email });
+    // Keep the response identical for unknown emails and Google-only accounts.
+    if (!user || user.google_auth || !user.personal_info.password) {
+      return res.status(200).json({ message: passwordResetAcceptedMessage });
+    }
+
+    const resetToken = randomBytes(32).toString("hex");
+    user.personal_info.password_reset_token_hash = createHash("sha256").update(resetToken).digest("hex");
+    user.personal_info.password_reset_expires_at = new Date(Date.now() + 60 * 60 * 1000);
+    await user.save();
+
+    const resetUrl = `${process.env.FRONTEND_DOMAIN.replace(/\/$/, "")}/reset-password?token=${resetToken}`;
+    try {
+      await mailTransporter.sendMail({
+        from: `Your Blog <${process.env.MAIL_USER}>`,
+        to: email,
+        subject: "Reset your password",
+        text: `We received a request to reset your password. Open this link within one hour: ${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
+        html: `
+          <!doctype html>
+          <html lang="en">
+            <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Reset your password</title></head>
+            <body style="margin:0;padding:32px 12px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#171717;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e5e5;border-radius:16px;overflow:hidden;">
+                <tr><td style="padding:28px 32px;border-bottom:1px solid #eeeeee;">
+                  <div style="font-family:Georgia,serif;font-size:24px;font-weight:bold;color:#171717;">Your Blog</div>
+                  <div style="margin-top:6px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#737373;">Account security</div>
+                </td></tr>
+                <tr><td style="padding:32px;">
+                  <p style="margin:0 0 10px;font-size:15px;color:#737373;">Hi ${escapeHtml(user.personal_info.fullname)},</p>
+                  <h1 style="margin:0 0 14px;font-size:28px;line-height:1.25;color:#171717;">Reset your password</h1>
+                  <p style="margin:0 0 26px;font-size:16px;line-height:1.65;color:#525252;">We received a request to reset the password for your account. Use the button below to choose a new one.</p>
+                  <p style="margin:0 0 26px;"><a href="${escapeHtml(resetUrl)}" style="display:inline-block;padding:14px 24px;border-radius:999px;background:#171717;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;">Reset password</a></p>
+                  <p style="margin:0 0 10px;font-size:14px;line-height:1.6;color:#737373;">This link expires in one hour and can only be used once.</p>
+                  <p style="margin:0;font-size:14px;line-height:1.6;color:#737373;">If you didn’t request a password reset, you can safely ignore this email.</p>
+                  <hr style="margin:28px 0 18px;border:0;border-top:1px solid #eeeeee;">
+                  <p style="margin:0;font-size:12px;line-height:1.6;color:#a3a3a3;">If the button doesn’t work, copy and paste this link into your browser:<br><a href="${escapeHtml(resetUrl)}" style="color:#525252;word-break:break-all;">${escapeHtml(resetUrl)}</a></p>
+                </td></tr>
+              </table>
+              <p style="margin:18px auto 0;max-width:560px;text-align:center;font-size:12px;color:#a3a3a3;">Your Blog · Password reset request</p>
+            </body>
+          </html>
+        `,
+      });
+    } catch (err) {
+      user.personal_info.password_reset_token_hash = undefined;
+      user.personal_info.password_reset_expires_at = undefined;
+      await user.save();
+      console.error("Password reset email request failed:", err.message);
+      return res.status(502).json({ error: "Could not send password reset email. Please try again later." });
+    }
+
+    return res.status(200).json({ message: passwordResetAcceptedMessage });
+  } catch (err) {
+    console.error("Password reset request failed:", err.message);
+    return res.status(500).json({ error: "Could not process password reset request" });
+  }
+});
+
+server.post("/reset-password", rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res) => {
+  const { token, password } = req.body || {};
+  if (!isNonEmptyString(token, 128) || !isNonEmptyString(password, 128)) {
+    return res.status(400).json({ error: "A valid reset link and new password are required" });
+  }
+  if (!passwordRegex.test(password)) {
+    return res.status(400).json({ error: "Password must be 6 to 20 characters with a number, lowercase letter, and uppercase letter" });
+  }
+
+  try {
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const user = await User.findOne({
+      "personal_info.password_reset_token_hash": tokenHash,
+      "personal_info.password_reset_expires_at": { $gt: new Date() },
+    });
+    if (!user) return res.status(400).json({ error: "This reset link is invalid or has expired. Request a new one." });
+
+    user.personal_info.password = await bcrypt.hash(password, 10);
+    user.personal_info.password_reset_token_hash = undefined;
+    user.personal_info.password_reset_expires_at = undefined;
+    await user.save();
+    return res.status(200).json({ message: "Password reset successfully. You can now sign in." });
+  } catch (err) {
+    console.error("Password reset failed:", err.message);
+    return res.status(500).json({ error: "Could not reset password" });
+  }
 });
 
 server.post("/google-auth", rateLimit({ windowMs: 60_000, max: 10 }), async (req, res) => {

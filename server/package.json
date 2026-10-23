@@ -28,6 +28,7 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^7.5.0",
     "nanoid": "^4.0.2",
+    "nodemailer": "^10.2.1",
     "openai": "^4.104.0"
   },
   "devDependencies": {
