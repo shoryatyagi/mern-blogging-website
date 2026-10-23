@@ -834,13 +834,21 @@ server.post("/create-blog", verifyJWT, async (req, res) => {
       const existing = await Blog.findOne({ blog_id: id, author: req.user });
       if (!existing) return res.status(404).json({ error: "Blog not found" });
       const wasDraft = existing.draft;
-      Object.assign(existing, { title: title.trim(), des, banner, content: safeContent, tags: normalizedTags, draft });
+      Object.assign(existing, {
+        title: title.trim(),
+        des,
+        banner,
+        content: safeContent,
+        tags: normalizedTags,
+        draft,
+        contentUpdatedAt: new Date(),
+      });
       await existing.save();
       if (wasDraft !== draft) await User.updateOne({ _id: req.user }, { $inc: { "account_info.total_posts": draft ? -1 : 1 } });
       return res.status(200).json({ id: existing.blog_id });
     }
     const blog_id = title.trim().replace(/[^a-zA-Z0-9]/g, " ").replace(/\s+/g, "-").trim() + nanoid();
-    const blog = await Blog.create({ title: title.trim(), des, banner, content: safeContent, tags: normalizedTags, author: req.user, blog_id, draft });
+    const blog = await Blog.create({ title: title.trim(), des, banner, content: safeContent, tags: normalizedTags, author: req.user, blog_id, draft, contentUpdatedAt: new Date() });
     await User.updateOne({ _id: req.user }, { $inc: { "account_info.total_posts": draft ? 0 : 1 }, $addToSet: { blogs: blog._id } });
     return res.status(200).json({ id: blog.blog_id });
   } catch (err) {
@@ -871,6 +879,20 @@ server.post("/get-blog", optionalJWT, async (req, res) => {
     return res.status(200).json({ blog });
   } catch (err) {
     return res.status(500).json({ error: "Could not load blog" });
+  }
+});
+
+server.post("/blog-version", async (req, res) => {
+  const { blog_id } = req.body || {};
+  if (!isNonEmptyString(blog_id, 200)) return res.status(400).json({ error: "Blog id is required" });
+  try {
+    const blog = await Blog.findOne({ blog_id, draft: false }).select("contentUpdatedAt publishedAt").lean();
+    if (!blog) return res.status(404).json({ error: "Blog not found" });
+    res.set("Cache-Control", "no-store");
+    const contentVersion = blog.contentUpdatedAt || blog.publishedAt;
+    return res.status(200).json({ version: contentVersion ? new Date(contentVersion).toISOString() : null });
+  } catch (err) {
+    return res.status(500).json({ error: "Could not check blog version" });
   }
 });
 

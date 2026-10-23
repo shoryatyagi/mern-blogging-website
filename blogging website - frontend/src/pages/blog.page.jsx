@@ -30,10 +30,10 @@ const readBlogCache = (blogId) => {
   const memoryEntry = blogCache.get(blogId);
   if (memoryEntry) return memoryEntry.blog?.draft ? null : memoryEntry;
   try {
-    const storedEntry = sessionStorage.getItem(`blog-detail-${blogId}`);
+    const storedEntry = sessionStorage.getItem(`blog-detail-v3-${blogId}`);
     const entry = storedEntry ? JSON.parse(storedEntry) : null;
     if (entry?.blog?.draft) {
-      sessionStorage.removeItem(`blog-detail-${blogId}`);
+      sessionStorage.removeItem(`blog-detail-v3-${blogId}`);
       return null;
     }
     if (entry?.blog) blogCache.set(blogId, entry);
@@ -45,10 +45,14 @@ const readBlogCache = (blogId) => {
 
 const writeBlogCache = (blogId, entry) => {
   if (entry.blog?.draft) return;
-  const cacheEntry = { ...entry, updatedAt: Date.now() };
+  const version = entry.blog?.contentUpdatedAt || entry.blog?.publishedAt;
+  const sourceVersion = version
+    ? new Date(version).toISOString()
+    : entry.sourceVersion || null;
+  const cacheEntry = { ...entry, sourceVersion, cachedAt: Date.now() };
   blogCache.set(blogId, cacheEntry);
   try {
-    sessionStorage.setItem(`blog-detail-${blogId}`, JSON.stringify(cacheEntry));
+    sessionStorage.setItem(`blog-detail-v3-${blogId}`, JSON.stringify(cacheEntry));
   } catch {
     // Keep the in-memory blog cache when session storage is full or unavailable.
   }
@@ -148,8 +152,18 @@ const BlogPage = () => {
       resetStates();
     }
 
-    if (!hasCachedBlog || Date.now() - cached.updatedAt >= BLOG_CACHE_TTL) {
+    const cachedEntryExpired = hasCachedBlog && Date.now() - (cached.cachedAt || 0) >= BLOG_CACHE_TTL;
+    if (!hasCachedBlog || cachedEntryExpired) {
       fetchBlog(() => current);
+    } else {
+      axios
+        .post(import.meta.env.VITE_SERVER_DOMAIN + "/blog-version", { blog_id })
+        .then(({ data }) => {
+          if (current && data.version && data.version !== cached.sourceVersion) {
+            fetchBlog(() => current);
+          }
+        })
+        .catch((err) => console.log("Could not check for blog updates:", err.message));
     }
 
     return () => {

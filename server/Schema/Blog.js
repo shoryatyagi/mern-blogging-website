@@ -59,6 +59,10 @@ const blogSchema = mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Changes only when the blog content is created or edited, not on reads/likes/comments.
+    contentUpdatedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: {
