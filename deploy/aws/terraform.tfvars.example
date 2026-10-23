@@ -1,0 +1,29 @@
+aws_region           = "us-east-1"
+project_name         = "convey"
+vpc_id               = "vpc-0123456789abcdef0"
+public_subnet_ids    = ["subnet-0123456789abcdef0", "subnet-abcdef01234567890"]
+private_subnet_ids   = ["subnet-1123456789abcdef0", "subnet-abcdef01234567891"]
+frontend_domain_name = "blog.example.com"
+api_domain_name      = "api.example.com"
+certificate_arn      = "arn:aws:acm:us-east-1:123456789012:certificate/example"
+minimum_tasks        = 2
+maximum_tasks        = 6
+
+# Create these secrets in AWS Secrets Manager first and reference their ARNs.
+backend_secrets = {
+  DB_LOCATION = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/DB_LOCATION-example"
+  JWT_SECRET  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/JWT_SECRET-example"
+  MAIL_HOST   = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/MAIL_HOST-example"
+  MAIL_USER   = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/MAIL_USER-example"
+  MAIL_PASS   = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/MAIL_PASS-example"
+  GEMINI_API_KEY = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/GEMINI_API_KEY-example"
+  CLOUD_NAME  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/CLOUD_NAME-example"
+  API_KEY     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/API_KEY-example"
+  API_SECRET  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/API_SECRET-example"
+  UPLOAD_PRESET = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/UPLOAD_PRESET-example"
+  FIREBASE_PROJECT_ID = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/FIREBASE_PROJECT_ID-example"
+  FIREBASE_PRIVATE_KEY_ID = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/FIREBASE_PRIVATE_KEY_ID-example"
+  FIREBASE_PRIVATE_KEY = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/FIREBASE_PRIVATE_KEY-example"
+  FIREBASE_CLIENT_EMAIL = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/FIREBASE_CLIENT_EMAIL-example"
+  FIREBASE_CLIENT_ID = "arn:aws:secretsmanager:us-east-1:123456789012:secret:convey/FIREBASE_CLIENT_ID-example"
+}

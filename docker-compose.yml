@@ -1,0 +1,24 @@
+services:
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    env_file:
+      - ./server/.env
+    environment:
+      PORT: 3000
+      FRONTEND_DOMAIN: http://localhost:8080
+    ports:
+      - "3000:3000"
+
+  frontend:
+    build:
+      context: ./blogging website - frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_SERVER_DOMAIN: http://localhost:3000
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "8080:80"

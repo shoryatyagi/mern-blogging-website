@@ -57,6 +57,7 @@ server.use(
       "http://localhost:5173",
       "http://127.0.0.1:5173",
       process.env.FRONTEND_DOMAIN,
+      ...(process.env.FRONTEND_DOMAINS || "").split(",").map((origin) => origin.trim()),
     ].filter(Boolean),
     credentials: true,
   }),
