@@ -9,7 +9,6 @@ import admin from "firebase-admin";
 import { getAuth } from "firebase-admin/auth";
 import { v2 as cloudinary } from "cloudinary";
 import connectDB from "./config/database.js";
-import OpenAI from "openai";
 
 //schema below
 import User from "./Schema/User.js";
@@ -138,6 +137,25 @@ const rateLimit = ({ windowMs, max, key = (req) => req.ip }) => (req, res, next)
 const isNonEmptyString = (value, maxLength = 10000) =>
   typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const normalizeHeaderLevels = (content) => {
+  if (Array.isArray(content)) return content.map(normalizeHeaderLevels);
+  if (!content || typeof content !== "object" || !Array.isArray(content.blocks)) return content;
+  return {
+    ...content,
+    blocks: content.blocks.map((block) =>
+      block?.type === "header"
+        ? {
+            ...block,
+            data: {
+              ...block.data,
+              level: Math.max(2, Math.min(6, Number(block.data?.level) || 2)),
+            },
+          }
+        : block,
+    ),
+  };
+};
 
 const generateUsername = async (email) => {
   let username = email.split("@")[0];
@@ -684,19 +702,20 @@ server.post("/create-blog", verifyJWT, async (req, res) => {
     if (!draft && (!des.trim() || !isNonEmptyString(banner, 2048) || !Array.isArray(content.blocks) || !content.blocks.length || !tags.length)) {
       return res.status(400).json({ error: "Published blogs need a description, banner, content, and at least one tag" });
     }
+    const safeContent = normalizeHeaderLevels(content);
     const normalizedTags = tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean);
     if (id) {
       if (!isNonEmptyString(id, 200)) return res.status(400).json({ error: "Invalid blog id" });
       const existing = await Blog.findOne({ blog_id: id, author: req.user });
       if (!existing) return res.status(404).json({ error: "Blog not found" });
       const wasDraft = existing.draft;
-      Object.assign(existing, { title: title.trim(), des, banner, content, tags: normalizedTags, draft });
+      Object.assign(existing, { title: title.trim(), des, banner, content: safeContent, tags: normalizedTags, draft });
       await existing.save();
       if (wasDraft !== draft) await User.updateOne({ _id: req.user }, { $inc: { "account_info.total_posts": draft ? -1 : 1 } });
       return res.status(200).json({ id: existing.blog_id });
     }
     const blog_id = title.trim().replace(/[^a-zA-Z0-9]/g, " ").replace(/\s+/g, "-").trim() + nanoid();
-    const blog = await Blog.create({ title: title.trim(), des, banner, content, tags: normalizedTags, author: req.user, blog_id, draft });
+    const blog = await Blog.create({ title: title.trim(), des, banner, content: safeContent, tags: normalizedTags, author: req.user, blog_id, draft });
     await User.updateOne({ _id: req.user }, { $inc: { "account_info.total_posts": draft ? 0 : 1 }, $addToSet: { blogs: blog._id } });
     return res.status(200).json({ id: blog.blog_id });
   } catch (err) {
@@ -1067,61 +1086,58 @@ server.post("/ai-generate-content", verifyJWT, rateLimit({ windowMs: 60 * 60_000
   }
 
   try {
-    // Using Groq API with OpenAI SDK
-    const GROQ_API_KEY = process.env.GROQ_API_KEY;
+    const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
-    if (!GROQ_API_KEY) {
+    if (!GEMINI_API_KEY) {
       return res.status(500).json({
-        error:
-          "AI service not configured. Please add GROQ_API_KEY to your .env file",
+        error: "AI service is not configured. Add GEMINI_API_KEY to the backend environment.",
       });
     }
 
-    // Initialize the Groq client
-    const client = new OpenAI({
-      apiKey: GROQ_API_KEY,
-      baseURL: "https://api.groq.com/openai/v1",
-    });
-    const model = "llama-3.3-70b-versatile";
-    const messages = [
-      {
-        role: "user",
-        content: `You are a professional blog content writer. Write high-quality, engaging blog content based on this prompt: "${prompt}". 
+    const input = `Write high-quality, engaging blog content based on this prompt: "${prompt}".
 
-IMPORTANT FORMATTING RULES - Follow these STRICTLY:
-1. Use "# " (hash + space) for main headings only (use sparingly, 1-2 max)
-2. Use "## " for subheadings
+Formatting rules:
+1. Use Markdown headings from "# " through "##### " only. They map to Editor.js H2 through H6 respectively; never generate an H1.
+2. Use heading levels in a clear hierarchy and avoid excessive headings.
 3. Write regular paragraphs as plain text WITHOUT any special formatting
 4. Separate different paragraphs with a blank line
 5. Use "- " for bullet point lists when listing items
-6. Do NOT use bold (**text**) for headings - use # or ## instead
+6. Do NOT use bold (**text**) for headings - use Markdown # headings instead
 7. Most of your content should be regular paragraphs, not headings
 
-Example format:
-# Main Topic
+Write informative, well-structured content in a conversational, professional tone.`;
 
-This is a regular paragraph with your main introduction. It should be plain text without any special characters at the start.
-
-## Subheading Here
-
-Another paragraph explaining this section. Keep paragraphs as plain text.
-
-- First list item
-- Second list item
-
-More paragraph content here.
-
-Write informative, well-structured, and engaging content. Use a conversational yet professional tone.`,
+    const geminiResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY,
       },
-    ];
-    const completion = await client.chat.completions.create({
-      model: model,
-      messages: messages,
-      temperature: 0.7,
-      max_tokens: 2000,
+      body: JSON.stringify({
+        model: process.env.GEMINI_MODEL || "gemini-3.1-flash-lite",
+        input,
+        system_instruction: "You are a professional blog content writer.",
+        generation_config: { max_output_tokens: 2000 },
+      }),
     });
 
-    const generatedContent = completion.choices[0]?.message?.content;
+    if (!geminiResponse.ok) {
+      const errorBody = await geminiResponse.text();
+      console.error("Gemini API error:", geminiResponse.status, errorBody);
+      return res.status(geminiResponse.status === 429 ? 429 : 502).json({
+        error: geminiResponse.status === 429
+          ? "AI service rate limit reached. Please try again later."
+          : "AI content generation failed. Please try again later.",
+      });
+    }
+
+    const interaction = await geminiResponse.json();
+    const generatedContent = (interaction.steps || [])
+      .filter((step) => step.type === "model_output")
+      .flatMap((step) => step.content || [])
+      .filter((item) => item.type === "text" && typeof item.text === "string")
+      .map((item) => item.text)
+      .join("");
 
     if (!generatedContent) {
       throw new Error("No content generated");

@@ -58,7 +58,7 @@ export const tools = (accessToken) => ({
         class: Header,
         config: {
             placeholder: "Type Heading...", 
-            levels: [2, 3],
+            levels: [2, 3, 4, 5, 6],
             defaultLevel: 2
         }
     },    

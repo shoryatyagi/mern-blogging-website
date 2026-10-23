@@ -39,10 +39,16 @@ const BlogContent = ({ block }) => {
     }
 
     if(type == "header"){
-        if(data.level == 3){
-            return <h3 className="text-3xl font-bold" dangerouslySetInnerHTML={{ __html: data.text }}></h3>
-        }
-        return <h2 className="text-4xl font-bold" dangerouslySetInnerHTML={{ __html: data.text }}></h2>
+        const level = Math.max(2, Math.min(6, Number(data.level) || 2));
+        const Heading = `h${level}`;
+        const headingClasses = {
+            2: "text-4xl",
+            3: "text-3xl",
+            4: "text-2xl",
+            5: "text-xl",
+            6: "text-lg",
+        };
+        return <Heading className={`${headingClasses[level]} font-bold`} dangerouslySetInnerHTML={{ __html: data.text }} />
     }
 
     if(type == "image"){

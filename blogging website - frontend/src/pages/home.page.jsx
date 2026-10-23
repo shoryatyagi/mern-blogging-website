@@ -1,7 +1,7 @@
 import axios from "axios";
 import AnimationWrapper from "../common/page-animation";
 import InPageNavigation from "../components/inpage-navigation.component";
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useLayoutEffect } from "react";
 import Loader from "../components/loader.component";
 import BlogPostCard from "../components/blog-post.component";
 import MinimalBlogPost from "../components/nobanner-blog-post.component";
@@ -9,10 +9,26 @@ import { activeTabRef } from "../components/inpage-navigation.component";
 import NoDataMessage from "../components/nodata.component";
 import { filterPaginationData } from "../common/filter-pagination-data";
 
+const FEED_CACHE_TTL = 2 * 60 * 1000;
+const feedCache = new Map();
+let trendingCache = { data: null, updatedAt: 0 };
+let lastFeedPageState = "home";
+let lastHomeScrollY = 0;
+
+const readFeedCache = (key) => feedCache.get(key) || null;
+const isFresh = (entry) => entry && Date.now() - entry.updatedAt < FEED_CACHE_TTL;
+const writeFeedCache = (key, blogs) => {
+  feedCache.set(key, { blogs, updatedAt: Date.now() });
+};
+
 const HomePage = () => {
-  let [blogs, setBlog] = useState(null);
-  let [trendingBlogs, setTrendingBlog] = useState(null);
-  let [pageState, setPageState] = useState("home");
+  const initialFeed = readFeedCache(lastFeedPageState);
+  const [hadCachedFeedOnEntry] = useState(() => Boolean(initialFeed));
+  let [blogs, setBlog] = useState(() => initialFeed?.blogs || null);
+  let [trendingBlogs, setTrendingBlog] = useState(() =>
+    isFresh(trendingCache) ? trendingCache.data : null,
+  );
+  let [pageState, setPageState] = useState(lastFeedPageState);
   let [isLoadingMore, setIsLoadingMore] = useState(false);
   let [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -44,6 +60,7 @@ const HomePage = () => {
         });
 
         setBlog(formatedData);
+        if (formatedData) writeFeedCache(pageState, formatedData);
         setIsLoadingMore(false);
       })
       .catch((err) => {
@@ -68,6 +85,7 @@ const HomePage = () => {
         });
 
         setBlog(formatedData);
+        if (formatedData) writeFeedCache(pageState, formatedData);
         setIsLoadingMore(false);
       })
       .catch((err) => {
@@ -81,6 +99,7 @@ const HomePage = () => {
       .get(import.meta.env.VITE_SERVER_DOMAIN + "/trending-blogs")
       .then(({ data }) => {
         setTrendingBlog(data.blogs);
+        trendingCache = { data: data.blogs, updatedAt: Date.now() };
       })
       .catch((err) => {
         console.log(err);
@@ -121,6 +140,8 @@ const HomePage = () => {
 
       setBlog(formatedData);
       setTrendingBlog(trendingRes.data.blogs);
+      writeFeedCache(pageState, formatedData);
+      trendingCache = { data: trendingRes.data.blogs, updatedAt: Date.now() };
     } catch (err) {
       console.log(err);
     } finally {
@@ -185,18 +206,44 @@ const HomePage = () => {
   };
 
   useEffect(() => {
+    lastFeedPageState = pageState;
     activeTabRef.current.click();
 
-    if (pageState == "home") {
-      fetchLatestBlogs({ page: 1 });
-    } else {
-      fetchBlogsByCategory({ page: 1 });
+    const cachedFeed = readFeedCache(pageState);
+    if (cachedFeed) setBlog(cachedFeed.blogs);
+    if (!isFresh(cachedFeed)) {
+      if (pageState == "home") {
+        fetchLatestBlogs({ page: 1 });
+      } else {
+        fetchBlogsByCategory({ page: 1 });
+      }
     }
 
-    if (!trendingBlogs) {
+    if (!isFresh(trendingCache)) {
       fetchTrendingBlogs();
+    } else if (!trendingBlogs) {
+      setTrendingBlog(trendingCache.data);
     }
   }, [pageState]);
+
+  useEffect(() => {
+    const saveScrollPosition = () => {
+      lastHomeScrollY = window.scrollY;
+    };
+    window.addEventListener("scroll", saveScrollPosition, { passive: true });
+    return () => {
+      lastFeedPageState = pageState;
+      window.removeEventListener("scroll", saveScrollPosition);
+    };
+  }, [pageState]);
+
+  const hasRestoredScroll = useRef(false);
+  useLayoutEffect(() => {
+    if (!hasRestoredScroll.current && blogs && hadCachedFeedOnEntry) {
+      window.scrollTo(0, lastHomeScrollY);
+      hasRestoredScroll.current = true;
+    }
+  }, [blogs, hadCachedFeedOnEntry]);
 
   return (
     <AnimationWrapper>

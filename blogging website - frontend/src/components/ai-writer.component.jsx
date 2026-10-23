@@ -107,7 +107,8 @@ const AIWriter = ({ show, onClose }) => {
       if (headingMatch) {
         flushParagraph();
         flushList();
-        const level = Math.min(headingMatch[1].length, 3);
+        // Markdown levels map to HTML H2-H6; the editor intentionally has no H1.
+        const level = Math.min(headingMatch[1].length + 1, 6);
         const text = headingMatch[2].trim();
         blocks.push({
           type: "header",

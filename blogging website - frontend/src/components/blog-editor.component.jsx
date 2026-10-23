@@ -46,6 +46,21 @@ const BlogEditor = () => {
       editorData = { blocks: [] };
     }
 
+    editorData = {
+      ...editorData,
+      blocks: editorData.blocks.map((block) =>
+        block.type === "header"
+          ? {
+              ...block,
+              data: {
+                ...block.data,
+                level: Math.max(2, Math.min(6, Number(block.data?.level) || 2)),
+              },
+            }
+          : block,
+      ),
+    };
+
     const editor = new EditorJS({
       holder: "textEditor",
       data: editorData,
