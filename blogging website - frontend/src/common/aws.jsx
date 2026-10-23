@@ -1,6 +1,6 @@
 import axios from "axios";
 
-export const uploadImage = async (img) => {
+export const uploadImage = async (img, accessToken) => {
   try {
     if (!import.meta.env.VITE_SERVER_DOMAIN) {
       throw new Error(
@@ -10,7 +10,8 @@ export const uploadImage = async (img) => {
 
     // Get Cloudinary upload configuration from server
     const { data } = await axios.get(
-      import.meta.env.VITE_SERVER_DOMAIN + "/get-upload-url"
+      import.meta.env.VITE_SERVER_DOMAIN + "/get-upload-url",
+      { headers: { Authorization: `Bearer ${accessToken}` } }
     );
 
     if (!data || !data.cloud_name) {

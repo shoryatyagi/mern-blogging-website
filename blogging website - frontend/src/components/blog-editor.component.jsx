@@ -49,7 +49,7 @@ const BlogEditor = () => {
     const editor = new EditorJS({
       holder: "textEditor",
       data: editorData,
-      tools: tools,
+      tools: tools(access_token),
       placeholder: "Let's write an awesome story",
     });
 
@@ -63,7 +63,7 @@ const BlogEditor = () => {
         })
         .catch((e) => console.log("Editor cleanup error:", e));
     };
-  }, [content]);
+  }, [content, access_token]);
 
   const handleBannerUpload = (e) => {
     let img = e.target.files[0];
@@ -71,7 +71,7 @@ const BlogEditor = () => {
     if (img) {
       let loadingToast = toast.loading("Uploading...");
 
-      uploadImage(img)
+      uploadImage(img, access_token)
         .then((url) => {
           if (url) {
             toast.dismiss(loadingToast);

@@ -39,6 +39,8 @@ const Editor = () => {
         blog_id,
         draft: true,
         mode: "edit",
+      }, {
+        headers: { Authorization: `Bearer ${access_token}` },
       })
       .then(({ data: { blog } }) => {
         setBlog(blog);
@@ -49,7 +51,7 @@ const Editor = () => {
         // Don't set blog to null, keep the empty structure
         setLoading(false);
       });
-  }, []);
+  }, [blog_id, access_token]);
 
   return (
     <EditorContext.Provider

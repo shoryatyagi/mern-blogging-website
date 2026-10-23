@@ -10,6 +10,7 @@ import BlogContent from "../components/blog-content.component";
 import CommentsContainer, {
   fetchComments,
 } from "../components/comments.component";
+import PageNotFound from "./404.page";
 
 export const blogStructure = {
   title: "",
@@ -31,6 +32,7 @@ const BlogPage = () => {
   const [islikedByUser, setLikedByUser] = useState(false);
   const [commentsWrapper, setCommentsWrapper] = useState(false);
   const [totalParentCommentsLoaded, setTotalParentCommentsLoaded] = useState(0);
+  const [notFound, setNotFound] = useState(false);
 
   let {
     title,
@@ -46,6 +48,12 @@ const BlogPage = () => {
     axios
       .post(import.meta.env.VITE_SERVER_DOMAIN + "/get-blog", { blog_id })
       .then(async ({ data: { blog } }) => {
+        if (!blog) {
+          setNotFound(true);
+          setLoading(false);
+          return;
+        }
+        
         blog.comments = await fetchComments({
           blog_id: blog._id,
           setParentCommentCountFun: setTotalParentCommentsLoaded,
@@ -65,6 +73,7 @@ const BlogPage = () => {
       })
       .catch((err) => {
         console.log(err);
+        setNotFound(true);
         setLoading(false);
       });
   };
@@ -95,12 +104,15 @@ const BlogPage = () => {
     setLikedByUser(false);
     setCommentsWrapper(false);
     setTotalParentCommentsLoaded(0);
+    setNotFound(false);
   };
 
   return (
     <AnimationWrapper>
       {loading ? (
         <Loader />
+      ) : notFound ? (
+        <PageNotFound />
       ) : (
         <BlogContext.Provider
           value={{

@@ -43,4 +43,11 @@ const notificationSchema = mongoose.Schema({
 }
 )
 
+// A user's like is represented by one notification document. The partial
+// unique index makes duplicate retries safe while allowing other notifications.
+notificationSchema.index(
+    { type: 1, user: 1, blog: 1 },
+    { unique: true, partialFilterExpression: { type: "like" }, name: "unique_user_blog_like" },
+);
+
 export default mongoose.model("notification", notificationSchema)

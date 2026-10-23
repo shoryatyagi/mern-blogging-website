@@ -72,7 +72,7 @@ const EditProfile = () => {
       let loadingToast = toast.loading("Uploading...");
       e.target.setAttribute("disabled", true);
 
-      uploadImage(updatedProfileImg)
+      uploadImage(updatedProfileImg, access_token)
         .then((url) => {
           if (url) {
             axios

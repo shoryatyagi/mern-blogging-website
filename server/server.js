@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import "dotenv/config";
 import bcrypt from "bcrypt";
 import { nanoid } from "nanoid";
@@ -7,7 +8,7 @@ import cors from "cors";
 import admin from "firebase-admin";
 import { getAuth } from "firebase-admin/auth";
 import { v2 as cloudinary } from "cloudinary";
-import connect from "./config/database.js";
+import connectDB from "./config/database.js";
 import OpenAI from "openai";
 
 //schema below
@@ -30,53 +31,77 @@ const serviceAccount = {
   auth_uri: "https://accounts.google.com/o/oauth2/auth",
   token_uri: "https://oauth2.googleapis.com/token",
   auth_provider_x509_cert_url: "https://www.googleapis.com/oauth2/v1/certs",
-  client_x509_cert_url: `https://www.googleapis.com/robot/v1/metadata/x509/${process.env.FIREBASE_CLIENT_EMAIL}`,
+  client_x509_cert_url: `https://www.googleapis.com/robot/v1/metadata/x509/${encodeURIComponent(process.env.FIREBASE_CLIENT_EMAIL || "")}`,
   universe_domain: "googleapis.com",
 };
 
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount),
-});
+// Google authentication is optional; keep password auth available when Firebase
+// credentials have not been configured.
+const firebaseConfigured = Boolean(
+  serviceAccount.project_id && serviceAccount.private_key && serviceAccount.client_email,
+);
+if (!admin.apps.length && firebaseConfigured) {
+  admin.initializeApp({
+    credential: admin.credential.cert(serviceAccount),
+  });
+}
 
 let emailRegex = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/; // regex for email
 let passwordRegex = /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,20}$/; // regex for password
 
-server.use(express.json());
+server.use(express.json({ limit: "5mb" }));
 server.use(
   cors({
     origin: [
       "http://localhost:5173",
       "http://127.0.0.1:5173",
       process.env.FRONTEND_DOMAIN,
-    ],
+    ].filter(Boolean),
     credentials: true,
   }),
 );
 
-connect();
+// Middleware to ensure database connection before each request (serverless-compatible)
+server.use(async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    console.error("Database connection error:", error.message);
+    return res.status(500).json({ error: "Database connection failed" });
+  }
+});
 
 //setting up s3 bucket
 
 const verifyJWT = (req, res, next) => {
   const authHeader = req.headers["authorization"];
-  const token = authHeader && authHeader.split(" ")[1];
+  const [scheme, token] = (authHeader || "").split(" ");
 
-  if (token == null) {
+  if (scheme !== "Bearer" || !token) {
     return res.status(401).json({ error: "No access token" });
   }
 
+  if (!process.env.JWT_SECRET) {
+    return res.status(503).json({ error: "Authentication is not configured" });
+  }
+
   jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
-    if (err) {
+    if (err || !user?.id) {
       return res.status(403).json({ error: "Access token is invalid" });
     }
-
     req.user = user.id;
     next();
   });
 };
 
+const optionalJWT = (req, res, next) => {
+  if (!req.headers.authorization) return next();
+  return verifyJWT(req, res, next);
+};
+
 const formatDatatoSend = (user) => {
-  const access_token = jwt.sign({ id: user._id }, process.env.JWT_SECRET);
+  const access_token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
 
   return {
     access_token,
@@ -85,6 +110,34 @@ const formatDatatoSend = (user) => {
     fullname: user.personal_info.fullname,
   };
 };
+
+// Small per-instance limiter for public/expensive endpoints. For multi-instance
+// deployments, replace with a shared store (for example Redis).
+const rateBuckets = new Map();
+const rateLimit = ({ windowMs, max, key = (req) => req.ip }) => (req, res, next) => {
+  const now = Date.now();
+  const bucketKey = `${req.path}:${key(req)}`;
+  let bucket = rateBuckets.get(bucketKey);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + windowMs };
+    rateBuckets.set(bucketKey, bucket);
+  }
+  bucket.count += 1;
+  if (bucket.count > max) {
+    res.set("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000)));
+    return res.status(429).json({ error: "Too many requests. Please try again later." });
+  }
+  if (rateBuckets.size > 10000) {
+    for (const [key, value] of rateBuckets) {
+      if (value.resetAt <= now) rateBuckets.delete(key);
+    }
+  }
+  next();
+};
+
+const isNonEmptyString = (value, maxLength = 10000) =>
+  typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const generateUsername = async (email) => {
   let username = email.split("@")[0];
@@ -104,7 +157,10 @@ cloudinary.config({
   api_key: process.env.API_KEY,
   api_secret: process.env.API_SECRET,
 });
-server.get("/get-upload-url", (req, res) => {
+server.get("/get-upload-url", verifyJWT, rateLimit({ windowMs: 60_000, max: 20, key: (req) => req.user }), (req, res) => {
+  if (!process.env.CLOUD_NAME || !process.env.API_KEY || !process.env.API_SECRET || !process.env.UPLOAD_PRESET) {
+    return res.status(503).json({ error: "Image uploads are not configured" });
+  }
   const timestamp = Math.round(new Date().getTime() / 1000); // Timestamp in seconds
   const signature = cloudinary.utils.api_sign_request(
     {
@@ -122,10 +178,15 @@ server.get("/get-upload-url", (req, res) => {
     upload_preset: process.env.UPLOAD_PRESET,
   };
 
+  res.set("Cache-Control", "no-store");
   res.json(uploadUrlData);
 });
-server.post("/signup", (req, res) => {
+server.post("/signup", rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res) => {
   let { fullname, email, password } = req.body;
+
+  if (!isNonEmptyString(fullname, 100) || !isNonEmptyString(email, 254) || !isNonEmptyString(password, 128)) {
+    return res.status(400).json({ error: "Full name, valid email, and password are required" });
+  }
 
   //validating the data from frontend
   if (fullname.length < 3) {
@@ -145,33 +206,31 @@ server.post("/signup", (req, res) => {
         "Password should be 6 to 20 characters long with 1 numeric, 1 lowercase and 1 uppercase letters",
     });
   }
-
-  bcrypt.hash(password, 10, async (err, hashed_password) => {
-    let username = await generateUsername(email);
-
-    let user = new User({
-      personal_info: { fullname, email, password: hashed_password, username },
+  if (!process.env.JWT_SECRET) return res.status(503).json({ error: "Authentication is not configured" });
+  try {
+    const normalizedEmail = email.trim().toLowerCase();
+    const username = await generateUsername(normalizedEmail);
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const user = await User.create({
+      personal_info: { fullname: fullname.trim(), email: normalizedEmail, password: hashedPassword, username },
     });
-
-    user
-      .save()
-      .then((u) => {
-        return res.status(200).json(formatDatatoSend(u));
-      })
-      .catch((err) => {
-        if (err.code == 11000) {
-          return res.status(500).json({ error: "Email already exists" });
-        }
-
-        return res.status(500).json({ error: err.message });
-      });
-  });
+    return res.status(200).json(formatDatatoSend(user));
+  } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ error: "Email or username already exists" });
+    console.error("Signup failed:", err.message);
+    return res.status(500).json({ error: "Could not create account" });
+  }
 });
 
-server.post("/signin", (req, res) => {
+server.post("/signin", rateLimit({ windowMs: 15 * 60_000, max: 20 }), (req, res) => {
   let { email, password } = req.body;
 
-  User.findOne({ "personal_info.email": email })
+  if (!isNonEmptyString(email, 254) || !isNonEmptyString(password, 128)) {
+    return res.status(400).json({ error: "Email and password are required" });
+  }
+  if (!process.env.JWT_SECRET) return res.status(503).json({ error: "Authentication is not configured" });
+
+  User.findOne({ "personal_info.email": email.trim().toLowerCase() })
     .then((user) => {
       if (!user) {
         return res.status(403).json({ error: "Email not found" });
@@ -203,8 +262,13 @@ server.post("/signin", (req, res) => {
     });
 });
 
-server.post("/google-auth", async (req, res) => {
+server.post("/google-auth", rateLimit({ windowMs: 60_000, max: 10 }), async (req, res) => {
   const { access_token } = req.body;
+
+  if (!firebaseConfigured) {
+    return res.status(503).json({ error: "Google authentication is not configured" });
+  }
+  if (!process.env.JWT_SECRET) return res.status(503).json({ error: "Authentication is not configured" });
 
   try {
     const decodedUser = await getAuth().verifyIdToken(access_token);
@@ -311,6 +375,7 @@ server.post("/change-password", verifyJWT, (req, res) => {
 server.post("/latest-blogs", (req, res) => {
   let { page } = req.body;
   let maxLimit = 5;
+  page = Number.isInteger(page) && page > 0 ? Math.min(page, 100000) : 1;
 
   Blog.find({ draft: false })
     .populate(
@@ -340,50 +405,108 @@ server.post("/all-latest-blogs-count", (req, res) => {
     });
 });
 
-server.get("/trending-blogs", (req, res) => {
-  Blog.find({ draft: false })
-    .populate(
-      "author",
-      "personal_info.profile_img personal_info.username personal_info.fullname -_id",
-    )
-    .sort({
-      "activity.total_read": -1,
-      "activity.total_likes": -1,
-      publishedAt: -1,
-    })
-    .select("blog_id title publishedAt -_id")
-    .limit(5)
-    .then((blogs) => {
-      return res.status(200).json({ blogs });
-    })
-    .catch((err) => {
-      return res.status(500).json({ error: err.message });
-    });
+server.get("/trending-blogs", async (req, res) => {
+  try {
+    // Only blogs from the last 24 hours are eligible for trending
+    const last24Hours = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const blogs = await Blog.aggregate([
+      {
+        $match: {
+          draft: false,
+          publishedAt: { $gte: last24Hours },
+        },
+      },
+      {
+        $addFields: {
+          trendingScore: {
+            $add: [
+              { $ifNull: ["$activity.total_likes", 0] },
+              { $multiply: [{ $ifNull: ["$activity.total_comments", 0] }, 2] },
+            ],
+          },
+        },
+      },
+      { $sort: { trendingScore: -1, publishedAt: -1 } },
+      { $limit: 8 },
+      {
+        $lookup: {
+          from: "users",
+          localField: "author",
+          foreignField: "_id",
+          as: "author",
+        },
+      },
+      { $unwind: "$author" },
+      {
+        $project: {
+          blog_id: 1,
+          title: 1,
+          publishedAt: 1,
+          trendingScore: 1,
+          "author.personal_info.profile_img": 1,
+          "author.personal_info.username": 1,
+          "author.personal_info.fullname": 1,
+        },
+      },
+    ]);
+
+    return res.status(200).json({ blogs });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 server.post("/search-blogs", (req, res) => {
   let { tag, query, author, page, limit, eliminate_blog } = req.body;
 
+  if ((tag !== undefined && typeof tag !== "string") || (query !== undefined && (typeof query !== "string" || query.length > 200)) || (author !== undefined && typeof author !== "string")) {
+    return res.status(400).json({ error: "Invalid search parameters" });
+  }
+
   let findQuery;
+  let sortQuery = { publishedAt: -1 };
+  let selectFields = "blog_id title des banner activity tags publishedAt -_id";
 
   if (tag) {
     findQuery = { tags: tag, draft: false, blog_id: { $ne: eliminate_blog } };
   } else if (query) {
-    findQuery = { draft: false, title: new RegExp(query, "i") };
+    // Use weighted full-text search for better relevance
+    findQuery = {
+      $text: { $search: query },
+      draft: false,
+    };
+    selectFields = {
+      blog_id: 1,
+      title: 1,
+      des: 1,
+      banner: 1,
+      activity: 1,
+      tags: 1,
+      publishedAt: 1,
+      score: { $meta: "textScore" },
+    };
+    sortQuery = { score: { $meta: "textScore" }, publishedAt: -1 };
   } else if (author) {
     findQuery = { author, draft: false };
   }
 
-  let maxLimit = limit ? limit : 2;
+  let maxLimit = Number.isInteger(limit) ? Math.max(1, Math.min(limit, 20)) : 2;
+  let safePage = Number.isInteger(page) && page > 0 ? Math.min(page, 100000) : 1;
 
-  Blog.find(findQuery)
+  if (!findQuery) return res.status(400).json({ error: "A tag, query, or author is required" });
+
+  Blog.find(
+    findQuery,
+    typeof selectFields === "object" ? selectFields : undefined,
+  )
     .populate(
       "author",
       "personal_info.profile_img personal_info.username personal_info.fullname -_id",
     )
-    .sort({ publishedAt: -1 })
-    .select("blog_id title des banner activity tags publishedAt -_id")
-    .skip((page - 1) * maxLimit)
+    .sort(sortQuery)
+    .select(typeof selectFields === "string" ? selectFields : undefined)
+    .skip((safePage - 1) * maxLimit)
     .limit(maxLimit)
     .then((blogs) => {
       return res.status(200).json({ blogs });
@@ -396,16 +519,22 @@ server.post("/search-blogs", (req, res) => {
 server.post("/search-blogs-count", (req, res) => {
   let { tag, author, query } = req.body;
 
+  if ((tag !== undefined && typeof tag !== "string") || (query !== undefined && (typeof query !== "string" || query.length > 200)) || (author !== undefined && typeof author !== "string")) {
+    return res.status(400).json({ error: "Invalid search parameters" });
+  }
+
   let findQuery;
 
   if (tag) {
     findQuery = { tags: tag, draft: false };
   } else if (query) {
-    findQuery = { draft: false, title: new RegExp(query, "i") };
+    // Use full-text search for counting as well
+    findQuery = { $text: { $search: query }, draft: false };
   } else if (author) {
     findQuery = { author, draft: false };
   }
 
+  if (!findQuery) return res.status(400).json({ error: "A tag, query, or author is required" });
   Blog.countDocuments(findQuery)
     .then((count) => {
       return res.status(200).json({ totalDocs: count });
@@ -419,7 +548,11 @@ server.post("/search-blogs-count", (req, res) => {
 server.post("/search-users", (req, res) => {
   let { query } = req.body;
 
-  User.find({ "personal_info.username": new RegExp(query, "i") })
+  if (typeof query !== "string" || query.length > 100) {
+    return res.status(400).json({ error: "A search term under 100 characters is required" });
+  }
+
+  User.find({ "personal_info.username": new RegExp(escapeRegExp(query), "i") })
     .limit(50)
     .select(
       "personal_info.fullname personal_info.username personal_info.profile_img -_id",
@@ -435,9 +568,12 @@ server.post("/search-users", (req, res) => {
 server.post("/get-profile", (req, res) => {
   let { username } = req.body;
 
+  if (!isNonEmptyString(username, 50)) return res.status(400).json({ error: "Username is required" });
+
   User.findOne({ "personal_info.username": username })
     .select("-personal_info.password -google_auth -updatedAt -blogs")
     .then((user) => {
+      if (!user) return res.status(404).json({ error: "User not found" });
       return res.status(200).json(user);
     })
     .catch((err) => {
@@ -448,6 +584,14 @@ server.post("/get-profile", (req, res) => {
 
 server.post("/update-profile-img", verifyJWT, (req, res) => {
   let { url } = req.body;
+
+  if (!isNonEmptyString(url, 2048)) return res.status(400).json({ error: "A valid profile image URL is required" });
+  try {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol !== "https:") throw new Error("HTTPS required");
+  } catch {
+    return res.status(400).json({ error: "Profile image must be an HTTPS URL" });
+  }
 
   User.findOneAndUpdate({ _id: req.user }, { "personal_info.profile_img": url })
     .then(() => {
@@ -463,6 +607,10 @@ server.post("/update-profile", verifyJWT, (req, res) => {
 
   let bioLimit = 150;
 
+  if (!isNonEmptyString(username, 30) || typeof bio !== "string" || !social_links || typeof social_links !== "object" || Array.isArray(social_links)) {
+    return res.status(400).json({ error: "Invalid profile details" });
+  }
+
   if (username.length < 3) {
     return res
       .status(403)
@@ -476,16 +624,23 @@ server.post("/update-profile", verifyJWT, (req, res) => {
   }
 
   let socialLinksArr = Object.keys(social_links);
+  const allowedSocialLinks = new Set(["youtube", "instagram", "facebook", "twitter", "github", "website"]);
+  if (socialLinksArr.some((key) => !allowedSocialLinks.has(key) || typeof social_links[key] !== "string" || social_links[key].length > 2048)) {
+    return res.status(400).json({ error: "Invalid social links" });
+  }
 
   try {
     for (let i = 0; i < socialLinksArr.length; i++) {
       if (social_links[socialLinksArr[i]].length) {
         let hostname = new URL(social_links[socialLinksArr[i]]).hostname;
 
-        if (
-          !hostname.includes(`${socialLinksArr[i]}.com`) &&
-          socialLinksArr[i] != "website"
-        ) {
+        const host = hostname.toLowerCase();
+        const allowedDomains = {
+          youtube: ["youtube.com", "youtu.be"], instagram: ["instagram.com"],
+          facebook: ["facebook.com", "fb.com"], twitter: ["twitter.com", "x.com"], github: ["github.com"],
+        }[socialLinksArr[i]];
+        if (new URL(social_links[socialLinksArr[i]]).protocol !== "https:" ||
+          (allowedDomains && !allowedDomains.some((domain) => host === domain || host.endsWith(`.${domain}`)))) {
           return res.status(403).json({
             error: `${socialLinksArr[i]} link is invalid. Please enter a valid link`,
           });
@@ -518,174 +673,85 @@ server.post("/update-profile", verifyJWT, (req, res) => {
     });
 });
 
-server.post("/create-blog", verifyJWT, (req, res) => {
-  let authorId = req.user;
-  // let val = 0;
-
-  let { title, des, banner, tags, content, draft, id } = req.body;
-
-  if (!title.length) {
-    return res
-      .status(403)
-      .json({ error: "You must provide a title to your blog" });
-  }
-
-  if (!draft) {
-    if (!des.length || des.length > 200) {
-      return res.status(403).json({
-        error: "You must provide blog description under 200 characters",
-      });
+server.post("/create-blog", verifyJWT, async (req, res) => {
+  try {
+    const { title, des = "", banner = "", tags = [], content = {}, draft = false, id } = req.body;
+    if (!isNonEmptyString(title, 200)) return res.status(400).json({ error: "A title under 200 characters is required" });
+    if (typeof draft !== "boolean") return res.status(400).json({ error: "Draft must be a boolean" });
+    if (typeof des !== "string" || des.length > 200 || !Array.isArray(tags) || tags.length > 10 || tags.some((tag) => typeof tag !== "string" || tag.length > 50)) {
+      return res.status(400).json({ error: "Description or tags are invalid" });
     }
-
-    if (!banner || !banner.length) {
-      return res.status(403).json({
-        error: "You must provide blog banner to publish the blog",
-      });
+    if (!draft && (!des.trim() || !isNonEmptyString(banner, 2048) || !Array.isArray(content.blocks) || !content.blocks.length || !tags.length)) {
+      return res.status(400).json({ error: "Published blogs need a description, banner, content, and at least one tag" });
     }
-
-    if (!content || !content.blocks || !content.blocks.length) {
-      return res.status(403).json({
-        error: "There must be some blog content to publish the blog",
-      });
+    const normalizedTags = tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean);
+    if (id) {
+      if (!isNonEmptyString(id, 200)) return res.status(400).json({ error: "Invalid blog id" });
+      const existing = await Blog.findOne({ blog_id: id, author: req.user });
+      if (!existing) return res.status(404).json({ error: "Blog not found" });
+      const wasDraft = existing.draft;
+      Object.assign(existing, { title: title.trim(), des, banner, content, tags: normalizedTags, draft });
+      await existing.save();
+      if (wasDraft !== draft) await User.updateOne({ _id: req.user }, { $inc: { "account_info.total_posts": draft ? -1 : 1 } });
+      return res.status(200).json({ id: existing.blog_id });
     }
-
-    if (!Array.isArray(tags) || tags.length === 0 || tags.length > 10) {
-      return res.status(403).json({
-        error: "Provide tags in order to publish the blog, Maximum 10",
-      });
-    }
-  }
-
-  tags = tags.map((tag) => tag.toLowerCase());
-
-  let blog_id =
-    id ||
-    title
-      .replace(/[^a-zA-Z0-9]/g, " ")
-      .replace(/\s+/g, "-")
-      .trim() + nanoid();
-
-  if (id) {
-    Blog.findOneAndUpdate(
-      { blog_id },
-      { title, des, banner, content, tags, draft: draft ? draft : false },
-    )
-      .then(() => {
-        return res.status(200).json({ id: blog_id });
-      })
-      .catch((err) => {
-        return res.status(500).json({ error: err.message });
-      });
-  } else {
-    let blog = new Blog({
-      title,
-      des,
-      banner,
-      content,
-      tags,
-      author: authorId,
-      blog_id,
-      draft: Boolean(draft),
-    });
-
-    blog
-      .save()
-      .then((blog) => {
-        let incrementVal = draft ? 0 : 1;
-        // val = val + 1;
-
-        User.findOneAndUpdate(
-          { _id: authorId },
-          {
-            $inc: { "account_info.total_posts": incrementVal },
-            $push: { blogs: blog._id },
-          },
-        )
-          .then((user) => {
-            console.log("User updated:", user);
-            return res.status(200).json({ id: blog.blog_id });
-          })
-          .catch((err) => {
-            console.error("Error updating user:", err);
-            return res
-              .status(500)
-              .json({ error: "Failed to update total posts number" });
-          });
-      })
-      .catch((err) => {
-        console.error("Error saving blog:", err);
-        return res.status(500).json({ error: err.message });
-      });
+    const blog_id = title.trim().replace(/[^a-zA-Z0-9]/g, " ").replace(/\s+/g, "-").trim() + nanoid();
+    const blog = await Blog.create({ title: title.trim(), des, banner, content, tags: normalizedTags, author: req.user, blog_id, draft });
+    await User.updateOne({ _id: req.user }, { $inc: { "account_info.total_posts": draft ? 0 : 1 }, $addToSet: { blogs: blog._id } });
+    return res.status(200).json({ id: blog.blog_id });
+  } catch (err) {
+    console.error("Blog save failed:", err.message);
+    return res.status(err.code === 11000 ? 409 : 500).json({ error: err.code === 11000 ? "Blog id already exists" : "Could not save blog" });
   }
 });
 
-server.post("/get-blog", (req, res) => {
-  let { blog_id, draft, mode } = req.body;
-
-  let incrementVal = mode != "edit" ? 1 : 0;
-
-  Blog.findOneAndUpdate(
-    { blog_id },
-    { $inc: { "activity.total_reads": incrementVal } },
-  )
-    .populate(
-      "author",
-      "personal_info.profile_img personal_info.username personal_info.fullname",
-    )
-    .select("title des content banner activity publishedAt blog_id tags")
-    .then((blog) => {
-      User.findOneAndUpdate(
-        { "personal_info.username": blog.author.personal_info.username },
-        { $inc: { "account_info.total_reads": incrementVal } },
-      ).catch((err) => {
-        return res.status(500).json({ error: err.message });
-      });
-
-      if (blog.draft && !draft) {
-        return res
-          .status(500)
-          .json({ error: "You can not access draft blogs" });
-      }
-
-      return res.status(200).json({ blog });
-    })
-    .catch((err) => {
-      return res.status(500).json({ error: err.message });
-    });
+server.post("/get-blog", optionalJWT, async (req, res) => {
+  const { blog_id, mode } = req.body;
+  if (!isNonEmptyString(blog_id, 200)) return res.status(400).json({ error: "Blog id is required" });
+  try {
+    const blog = await Blog.findOne({ blog_id }).populate("author", "personal_info.profile_img personal_info.username personal_info.fullname");
+    if (!blog) return res.status(404).json({ error: "Blog not found" });
+    if (blog.draft && (!req.user || String(blog.author._id) !== String(req.user))) {
+      return res.status(404).json({ error: "Blog not found" });
+    }
+    if (mode === "edit" && (!req.user || String(blog.author._id) !== String(req.user))) {
+      return res.status(403).json({ error: "You cannot edit this blog" });
+    }
+    if (mode !== "edit" && !blog.draft) {
+      await Promise.all([
+        Blog.updateOne({ _id: blog._id, draft: false }, { $inc: { "activity.total_reads": 1 } }),
+        User.updateOne({ _id: blog.author._id }, { $inc: { "account_info.total_reads": 1 } }),
+      ]);
+      blog.activity.total_reads += 1;
+    }
+    return res.status(200).json({ blog });
+  } catch (err) {
+    return res.status(500).json({ error: "Could not load blog" });
+  }
 });
 
-server.post("/like-blog", verifyJWT, (req, res) => {
-  let user_id = req.user;
-
-  let { _id, islikedByUser } = req.body;
-
-  let incrementVal = !islikedByUser ? 1 : -1;
-
-  Blog.findOneAndUpdate(
-    { _id },
-    { $inc: { "activity.total_likes": incrementVal } },
-  ).then((blog) => {
-    if (!islikedByUser) {
-      let like = new Notification({
-        type: "like",
-        blog: _id,
-        notification_for: blog.author,
-        user: user_id,
-      });
-
-      like.save().then((notification) => {
-        return res.status(200).json({ liked_by_user: true });
-      });
-    } else {
-      Notification.findOneAndDelete({ user: user_id, blog: _id, type: "like" })
-        .then((data) => {
-          return res.status(200).json({ liked_by_user: false });
-        })
-        .catch((err) => {
-          return res.status(500).json({ error: err.message });
-        });
+server.post("/like-blog", verifyJWT, async (req, res) => {
+  const { _id, islikedByUser } = req.body;
+  if (!mongoose.isValidObjectId(_id) || typeof islikedByUser !== "boolean") return res.status(400).json({ error: "Invalid like request" });
+  try {
+    const blog = await Blog.findById(_id).select("author draft");
+    if (!blog || blog.draft) return res.status(404).json({ error: "Blog not found" });
+    const likeFilter = { type: "like", user: req.user, blog: blog._id };
+    if (islikedByUser) {
+      const removed = await Notification.findOneAndDelete(likeFilter);
+      if (removed) await Blog.updateOne({ _id: blog._id }, { $inc: { "activity.total_likes": -1 } });
+      return res.status(200).json({ liked_by_user: false });
     }
-  });
+    try {
+      await Notification.create({ ...likeFilter, notification_for: blog.author });
+      await Blog.updateOne({ _id: blog._id }, { $inc: { "activity.total_likes": 1 } });
+    } catch (err) {
+      if (err.code !== 11000) throw err;
+    }
+    return res.status(200).json({ liked_by_user: true });
+  } catch (err) {
+    return res.status(500).json({ error: "Could not update like" });
+  }
 });
 
 server.post("/isliked-by-user", verifyJWT, (req, res) => {
@@ -702,90 +768,55 @@ server.post("/isliked-by-user", verifyJWT, (req, res) => {
     });
 });
 
-server.post("/add-comment", verifyJWT, (req, res) => {
-  let user_id = req.user;
-
-  let { _id, comment, blog_author, replying_to, notification_id } = req.body;
-
-  if (!comment.length) {
-    return res
-      .status(403)
-      .json({ error: "Write something to leave a comment" });
+server.post("/add-comment", verifyJWT, rateLimit({ windowMs: 60_000, max: 30, key: (req) => req.user }), async (req, res) => {
+  const { _id, comment, replying_to } = req.body;
+  if (!mongoose.isValidObjectId(_id) || !isNonEmptyString(comment, 5000)) {
+    return res.status(400).json({ error: "A valid blog and non-empty comment under 5000 characters are required" });
   }
-
-  //creating a comment doc
-  let commentObj = {
-    blog_id: _id,
-    blog_author,
-    comment,
-    commented_by: user_id,
-  };
-
-  if (replying_to) {
-    commentObj.parent = replying_to;
-    commentObj.isReply = true;
-  }
-
-  new Comment(commentObj).save().then(async (commentFile) => {
-    let { comment, commentedAt, children } = commentFile;
-
-    Blog.findOneAndUpdate(
-      { _id },
-      {
-        $push: { comments: commentFile._id },
-        $inc: {
-          "activity.total_comments": 1,
-          "activity.total_parent_comments": replying_to ? 0 : 1,
-        },
-      },
-    ).then((blog) => {
-      console.log("New comment created");
-    });
-
-    let notificationObj = {
-      type: replying_to ? "reply" : "comment",
-      blog: _id,
-      notification_for: blog_author,
-      user: user_id,
-      comment: commentFile._id,
-    };
-
+  try {
+    const blog = await Blog.findById(_id).select("author draft");
+    if (!blog || blog.draft) return res.status(404).json({ error: "Blog not found" });
+    let parentComment;
     if (replying_to) {
-      notificationObj.replied_on_comment = replying_to;
-
-      await Comment.findOneAndUpdate(
-        { _id: replying_to },
-        { $push: { children: commentFile._id } },
-      ).then((replyingToCommentDoc) => {
-        notificationObj.notification_for = replyingToCommentDoc.commented_by;
-      });
-
-      if (notification_id) {
-        Notification.findOneAndUpdate(
-          { _id: notification_id },
-          { reply: commentFile._id },
-        ).then((notification) => console.log("notification updated"));
-      }
+      parentComment = await Comment.findOne({ _id: replying_to, blog_id: _id });
+      if (!parentComment) return res.status(404).json({ error: "Parent comment not found" });
     }
-
-    new Notification(notificationObj)
-      .save()
-      .then((notification) => console.log("new notification created"));
-
-    return res.status(200).json({
-      comment,
-      commentedAt,
-      _id: commentFile._id,
-      user_id,
-      children,
+    const commentDoc = await Comment.create({
+      blog_id: blog._id,
+      blog_author: blog.author,
+      comment: comment.trim(),
+      commented_by: req.user,
+      ...(parentComment ? { parent: parentComment._id, isReply: true } : {}),
     });
-  });
+    await Promise.all([
+      Blog.updateOne({ _id: blog._id }, {
+        $addToSet: { comments: commentDoc._id },
+        $inc: { "activity.total_comments": 1, "activity.total_parent_comments": parentComment ? 0 : 1 },
+      }),
+      parentComment ? Comment.updateOne({ _id: parentComment._id }, { $addToSet: { children: commentDoc._id } }) : Promise.resolve(),
+      Notification.create({
+        type: parentComment ? "reply" : "comment",
+        blog: blog._id,
+        notification_for: parentComment ? parentComment.commented_by : blog.author,
+        user: req.user,
+        comment: commentDoc._id,
+        ...(parentComment ? { replied_on_comment: parentComment._id } : {}),
+      }),
+    ]);
+    return res.status(200).json({ comment: commentDoc.comment, commentedAt: commentDoc.commentedAt, _id: commentDoc._id, user_id: req.user, children: commentDoc.children });
+  } catch (err) {
+    console.error("Comment creation failed:", err.message);
+    return res.status(500).json({ error: "Could not add comment" });
+  }
 });
 
 server.post("/get-blog-comments", (req, res) => {
   let { blog_id, skip } = req.body;
 
   let maxLimit = 5;
+  if (!mongoose.isValidObjectId(blog_id) || !Number.isInteger(skip) || skip < 0 || skip > 100000) {
+    return res.status(400).json({ error: "Invalid comment pagination" });
+  }
   Comment.find({ blog_id, isReply: false })
     .populate(
       "commented_by",
@@ -809,6 +840,9 @@ server.post("/get-replies", (req, res) => {
   let { _id, skip } = req.body;
 
   let maxLimit = 5;
+  if (!mongoose.isValidObjectId(_id) || !Number.isInteger(skip) || skip < 0 || skip > 100000) {
+    return res.status(400).json({ error: "Invalid reply pagination" });
+  }
 
   Comment.findOne({ _id })
     .populate({
@@ -827,6 +861,7 @@ server.post("/get-replies", (req, res) => {
     })
     .select("children")
     .then((doc) => {
+      if (!doc) return res.status(404).json({ error: "Comment not found" });
       return res.status(200).json({ replies: doc.children });
     })
     .catch((err) => {
@@ -834,61 +869,38 @@ server.post("/get-replies", (req, res) => {
     });
 });
 
-const deleteComments = (_id) => {
-  Comment.findOneAndDelete({ _id })
-    .then((comment) => {
-      if (comment.parent) {
-        Comment.findOneAndUpdate(
-          { _id: comment.parent },
-          { $pull: { children: _id } },
-        )
-          .then((data) => console.log("comment delete from parent"))
-          .catch((err) => console.log(err));
-      }
-
-      Notification.findOneAndDelete({ comment: _id }).then((notification) =>
-        console.log("comment notification deleted"),
-      );
-
-      Notification.findOneAndUpdate(
-        { reply: _id },
-        { $unset: { reply: 1 } },
-      ).then((notification) => console.log("reply notification deleted"));
-
-      Blog.findOneAndUpdate(
-        { _id: comment.blog_id },
-        {
-          $pull: { comments: _id },
-          $inc: { "activity.total_comments": -1 },
-          "activity.total_parent_comments": comment.parent ? 0 : -1,
-        },
-      ).then((blog) => {
-        if (comment.children.length) {
-          comment.children.map((replies) => {
-            deleteComments(replies);
-          });
-        }
-      });
-    })
-    .catch((err) => {
-      console.log(err.message);
-    });
-};
-
-server.post("/delete-comment", verifyJWT, (req, res) => {
-  let user_id = req.user;
-
-  let { _id } = req.body;
-
-  Comment.findOne({ _id }).then((comment) => {
-    if (user_id == comment.commented_by || user_id == comment.blog_author) {
-      deleteComments(_id);
-
-      return res.status(200).json({ status: "done" });
-    } else {
-      return res.status(403).json({ error: "You can not delete the comment" });
+server.post("/delete-comment", verifyJWT, async (req, res) => {
+  const { _id } = req.body;
+  if (!mongoose.isValidObjectId(_id)) return res.status(400).json({ error: "Invalid comment id" });
+  try {
+    const comment = await Comment.findById(_id);
+    if (!comment) return res.status(404).json({ error: "Comment not found" });
+    const blog = await Blog.findById(comment.blog_id).select("author");
+    if (!blog || (String(req.user) !== String(comment.commented_by) && String(req.user) !== String(blog.author))) {
+      return res.status(403).json({ error: "You cannot delete this comment" });
     }
-  });
+    const ids = [comment._id];
+    for (let i = 0; i < ids.length; i += 1) {
+      const children = await Comment.find({ parent: ids[i] }).select("_id").lean();
+      ids.push(...children.map((child) => child._id));
+    }
+    const removedComments = await Comment.find({ _id: { $in: ids } }).select("_id parent").lean();
+    const removedIds = removedComments.map((item) => item._id);
+    const parentCount = removedComments.filter((item) => !item.parent).length;
+    await Promise.all([
+      Comment.deleteMany({ _id: { $in: removedIds } }),
+      Notification.deleteMany({ $or: [{ comment: { $in: removedIds } }, { reply: { $in: removedIds } }, { replied_on_comment: { $in: removedIds } }] }),
+      Blog.updateOne({ _id: comment.blog_id }, {
+        $pull: { comments: { $in: removedIds } },
+        $inc: { "activity.total_comments": -removedIds.length, "activity.total_parent_comments": -parentCount },
+      }),
+      comment.parent ? Comment.updateOne({ _id: comment.parent }, { $pull: { children: { $in: removedIds } } }) : Promise.resolve(),
+    ]);
+    return res.status(200).json({ status: "done" });
+  } catch (err) {
+    console.error("Comment deletion failed:", err.message);
+    return res.status(500).json({ error: "Could not delete comment" });
+  }
 });
 
 server.get("/new-notification", verifyJWT, (req, res) => {
@@ -990,8 +1002,12 @@ server.post("/user-written-blogs", verifyJWT, (req, res) => {
     skipDocs -= deletedDocCount;
   }
 
-  Blog.find({ author: user_id, draft, title: new RegExp(query, "i") })
-    .skip(skipDocs)
+  if (typeof query !== "string" || query.length > 100 || typeof draft !== "boolean") {
+    return res.status(400).json({ error: "Invalid blog search" });
+  }
+  const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+  Blog.find({ author: user_id, draft, title: new RegExp(escapeRegExp(query), "i") })
+    .skip(Math.max(0, (safePage - 1) * maxLimit - Math.min(Number(deletedDocCount) || 0, 1000)))
     .limit(maxLimit)
     .sort({ publishedAt: -1 })
     .select("title banner publishedAt blog_id activity des draft -_id")
@@ -1008,7 +1024,10 @@ server.post("/user-written-blogs-count", verifyJWT, (req, res) => {
 
   let { draft, query } = req.body;
 
-  Blog.countDocuments({ author: user_id, draft, title: new RegExp(query, "i") })
+  if (typeof query !== "string" || query.length > 100 || typeof draft !== "boolean") {
+    return res.status(400).json({ error: "Invalid blog search" });
+  }
+  Blog.countDocuments({ author: user_id, draft, title: new RegExp(escapeRegExp(query), "i") })
     .then((count) => {
       return res.status(200).json({ totalDocs: count });
     })
@@ -1018,41 +1037,33 @@ server.post("/user-written-blogs-count", verifyJWT, (req, res) => {
     });
 });
 
-server.post("/delete-blog", verifyJWT, (req, res) => {
-  let user_id = req.user;
-  let { blog_id } = req.body;
-
-  Blog.findOneAndDelete({ blog_id })
-    .then((blog) => {
-      Notification.deleteMany({ blog: blog._id }).then((data) =>
-        console.log("Notifications deleted"),
-      );
-
-      Comment.deleteMany({ blog_id: blog._id }).then((data) =>
-        console.log("Comments deleted"),
-      );
-
-      User.findOneAndUpdate(
-        { _id: user_id },
-        {
-          $pull: { blog: blog._id },
-          $inc: { "account_info.total_posts": blog.draft ? 0 : -1 },
-        },
-      ).then((user) => console.log("Blog deleted"));
-
-      return res.status(200).json({ status: "done" });
-    })
-    .catch((err) => {
-      return res.status(500).json({ error: err.message });
-    });
+server.post("/delete-blog", verifyJWT, async (req, res) => {
+  const { blog_id } = req.body;
+  if (!isNonEmptyString(blog_id, 200)) return res.status(400).json({ error: "Blog id is required" });
+  try {
+    const blog = await Blog.findOneAndDelete({ blog_id, author: req.user });
+    if (!blog) return res.status(404).json({ error: "Blog not found" });
+    await Promise.all([
+      Notification.deleteMany({ blog: blog._id }),
+      Comment.deleteMany({ blog_id: blog._id }),
+      User.updateOne({ _id: req.user }, {
+        $pull: { blogs: blog._id },
+        $inc: { "account_info.total_posts": blog.draft ? 0 : -1 },
+      }),
+    ]);
+    return res.status(200).json({ status: "done" });
+  } catch (err) {
+    console.error("Blog deletion cleanup failed:", err.message);
+    return res.status(500).json({ error: "Blog deletion could not be completed" });
+  }
 });
 
 // AI Content Generation endpoint
-server.post("/ai-generate-content", verifyJWT, async (req, res) => {
+server.post("/ai-generate-content", verifyJWT, rateLimit({ windowMs: 60 * 60_000, max: 10, key: (req) => req.user }), async (req, res) => {
   const { prompt } = req.body;
 
-  if (!prompt || !prompt.trim()) {
-    return res.status(400).json({ error: "Prompt is required" });
+  if (!isNonEmptyString(prompt, 4000)) {
+    return res.status(400).json({ error: "Prompt is required and must be under 4000 characters" });
   }
 
   try {
@@ -1072,12 +1083,10 @@ server.post("/ai-generate-content", verifyJWT, async (req, res) => {
       baseURL: "https://api.groq.com/openai/v1",
     });
     const model = "llama-3.3-70b-versatile";
-    const contents = [
+    const messages = [
       {
         role: "user",
-        parts: [
-          {
-            text: `You are a professional blog content writer. Write high-quality, engaging blog content based on this prompt: "${prompt}". 
+        content: `You are a professional blog content writer. Write high-quality, engaging blog content based on this prompt: "${prompt}". 
 
 IMPORTANT FORMATTING RULES - Follow these STRICTLY:
 1. Use "# " (hash + space) for main headings only (use sparingly, 1-2 max)
@@ -1103,13 +1112,11 @@ Another paragraph explaining this section. Keep paragraphs as plain text.
 More paragraph content here.
 
 Write informative, well-structured, and engaging content. Use a conversational yet professional tone.`,
-          },
-        ],
       },
     ];
     const completion = await client.chat.completions.create({
       model: model,
-      messages: contents,
+      messages: messages,
       temperature: 0.7,
       max_tokens: 2000,
     });
@@ -1129,6 +1136,17 @@ Write informative, well-structured, and engaging content. Use a conversational y
   }
 });
 
-server.listen(PORT, () => {
-  console.log("listening on port -->" + PORT);
+// Health check endpoint for Vercel
+server.get("/api/health", (req, res) => {
+  res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
 });
+
+// Only start the server if not in serverless environment
+if (process.env.VERCEL !== "1") {
+  server.listen(PORT, () => {
+    console.log("listening on port -->" + PORT);
+  });
+}
+
+// Export for Vercel serverless
+export default server;

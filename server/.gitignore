@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Environment variables (keep these secret!)
+.env
+
+# Firebase service account key (keep this secret!)
+*.json
+!package.json
+!package-lock.json
+!vercel.json
+
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.vercel
