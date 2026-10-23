@@ -82,6 +82,7 @@ const HomePage = () => {
       .post(import.meta.env.VITE_SERVER_DOMAIN + "/latest-blogs", { page })
       .then(async ({ data }) => {
         let formatedData = await filterPaginationData({
+          create_new_arr: page === 1,
           state: blogs,
           data: data.blogs,
           page,
@@ -106,6 +107,7 @@ const HomePage = () => {
       })
       .then(async ({ data }) => {
         let formatedData = await filterPaginationData({
+          create_new_arr: page === 1,
           state: blogs,
           data: data.blogs,
           page,
