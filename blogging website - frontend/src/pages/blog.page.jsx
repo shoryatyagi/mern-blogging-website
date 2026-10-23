@@ -26,6 +26,20 @@ export const BlogContext = createContext({});
 const BLOG_CACHE_TTL = 10 * 60 * 1000;
 const blogCache = new Map();
 
+const getBlogCacheVersion = (blog) => {
+  if (!blog) return null;
+  const contentVersion = blog.contentUpdatedAt || blog.publishedAt;
+  const contentVersionString = contentVersion ? new Date(contentVersion).toISOString() : "unknown";
+  const activityVersion = blog.activityUpdatedAt
+    ? new Date(blog.activityUpdatedAt).toISOString()
+    : [
+        blog.activity?.total_likes || 0,
+        blog.activity?.total_comments || 0,
+        blog.activity?.total_parent_comments || 0,
+      ].join("-");
+  return `${contentVersionString}:${activityVersion}`;
+};
+
 const readBlogCache = (blogId) => {
   const memoryEntry = blogCache.get(blogId);
   if (memoryEntry) return memoryEntry.blog?.draft ? null : memoryEntry;
@@ -45,10 +59,7 @@ const readBlogCache = (blogId) => {
 
 const writeBlogCache = (blogId, entry) => {
   if (entry.blog?.draft) return;
-  const version = entry.blog?.contentUpdatedAt || entry.blog?.publishedAt;
-  const sourceVersion = version
-    ? new Date(version).toISOString()
-    : entry.sourceVersion || null;
+  const sourceVersion = getBlogCacheVersion(entry.blog) || entry.sourceVersion || null;
   const cacheEntry = { ...entry, sourceVersion, cachedAt: Date.now() };
   blogCache.set(blogId, cacheEntry);
   try {

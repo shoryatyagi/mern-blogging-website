@@ -63,6 +63,9 @@ const blogSchema = mongoose.Schema(
     contentUpdatedAt: {
       type: Date,
     },
+    activityUpdatedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: {

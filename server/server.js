@@ -842,13 +842,14 @@ server.post("/create-blog", verifyJWT, async (req, res) => {
         tags: normalizedTags,
         draft,
         contentUpdatedAt: new Date(),
+        activityUpdatedAt: new Date(),
       });
       await existing.save();
       if (wasDraft !== draft) await User.updateOne({ _id: req.user }, { $inc: { "account_info.total_posts": draft ? -1 : 1 } });
       return res.status(200).json({ id: existing.blog_id });
     }
     const blog_id = title.trim().replace(/[^a-zA-Z0-9]/g, " ").replace(/\s+/g, "-").trim() + nanoid();
-    const blog = await Blog.create({ title: title.trim(), des, banner, content: safeContent, tags: normalizedTags, author: req.user, blog_id, draft, contentUpdatedAt: new Date() });
+    const blog = await Blog.create({ title: title.trim(), des, banner, content: safeContent, tags: normalizedTags, author: req.user, blog_id, draft, contentUpdatedAt: new Date(), activityUpdatedAt: new Date() });
     await User.updateOne({ _id: req.user }, { $inc: { "account_info.total_posts": draft ? 0 : 1 }, $addToSet: { blogs: blog._id } });
     return res.status(200).json({ id: blog.blog_id });
   } catch (err) {
@@ -886,11 +887,18 @@ server.post("/blog-version", async (req, res) => {
   const { blog_id } = req.body || {};
   if (!isNonEmptyString(blog_id, 200)) return res.status(400).json({ error: "Blog id is required" });
   try {
-    const blog = await Blog.findOne({ blog_id, draft: false }).select("contentUpdatedAt publishedAt").lean();
+    const blog = await Blog.findOne({ blog_id, draft: false })
+      .select("contentUpdatedAt publishedAt activityUpdatedAt activity.total_likes activity.total_comments activity.total_parent_comments")
+      .lean();
     if (!blog) return res.status(404).json({ error: "Blog not found" });
     res.set("Cache-Control", "no-store");
     const contentVersion = blog.contentUpdatedAt || blog.publishedAt;
-    return res.status(200).json({ version: contentVersion ? new Date(contentVersion).toISOString() : null });
+    const activityVersion = blog.activityUpdatedAt
+      ? new Date(blog.activityUpdatedAt).toISOString()
+      : [blog.activity?.total_likes || 0, blog.activity?.total_comments || 0, blog.activity?.total_parent_comments || 0].join("-");
+    return res.status(200).json({
+      version: `${contentVersion ? new Date(contentVersion).toISOString() : "unknown"}:${activityVersion}`,
+    });
   } catch (err) {
     return res.status(500).json({ error: "Could not check blog version" });
   }
@@ -905,12 +913,18 @@ server.post("/like-blog", verifyJWT, async (req, res) => {
     const likeFilter = { type: "like", user: req.user, blog: blog._id };
     if (islikedByUser) {
       const removed = await Notification.findOneAndDelete(likeFilter);
-      if (removed) await Blog.updateOne({ _id: blog._id }, { $inc: { "activity.total_likes": -1 } });
+      if (removed) await Blog.updateOne(
+        { _id: blog._id },
+        { $inc: { "activity.total_likes": -1 }, $set: { activityUpdatedAt: new Date() } },
+      );
       return res.status(200).json({ liked_by_user: false });
     }
     try {
       await Notification.create({ ...likeFilter, notification_for: blog.author });
-      await Blog.updateOne({ _id: blog._id }, { $inc: { "activity.total_likes": 1 } });
+      await Blog.updateOne(
+        { _id: blog._id },
+        { $inc: { "activity.total_likes": 1 }, $set: { activityUpdatedAt: new Date() } },
+      );
     } catch (err) {
       if (err.code !== 11000) throw err;
     }
@@ -958,6 +972,7 @@ server.post("/add-comment", verifyJWT, rateLimit({ windowMs: 60_000, max: 30, ke
       Blog.updateOne({ _id: blog._id }, {
         $addToSet: { comments: commentDoc._id },
         $inc: { "activity.total_comments": 1, "activity.total_parent_comments": parentComment ? 0 : 1 },
+        $set: { activityUpdatedAt: new Date() },
       }),
       parentComment ? Comment.updateOne({ _id: parentComment._id }, { $addToSet: { children: commentDoc._id } }) : Promise.resolve(),
       Notification.create({
@@ -1059,6 +1074,7 @@ server.post("/delete-comment", verifyJWT, async (req, res) => {
       Blog.updateOne({ _id: comment.blog_id }, {
         $pull: { comments: { $in: removedIds } },
         $inc: { "activity.total_comments": -removedIds.length, "activity.total_parent_comments": -parentCount },
+        $set: { activityUpdatedAt: new Date() },
       }),
       comment.parent ? Comment.updateOne({ _id: comment.parent }, { $pull: { children: { $in: removedIds } } }) : Promise.resolve(),
     ]);

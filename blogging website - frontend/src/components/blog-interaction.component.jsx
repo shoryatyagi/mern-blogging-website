@@ -1,4 +1,4 @@
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useState } from "react";
 import { BlogContext } from "../pages/blog.page";
 import { Link } from "react-router-dom";
 import { UserContext } from "../App";
@@ -6,13 +6,13 @@ import { toast } from "react-hot-toast";
 import axios from "axios";
 
 const BlogInteraction = () => {
+  const [likePending, setLikePending] = useState(false);
   let {
     blog,
     blog: {
       _id,
       title,
       blog_id,
-      activity,
       activity: { total_likes, total_comments },
       author: {
         personal_info: { username: author_username },
@@ -55,31 +55,45 @@ const BlogInteraction = () => {
     setLikedByUser(false);
   }, [access_token, _id, setLikedByUser]);
 
-  const handleLike = () => {
+  const handleLike = async () => {
     if (access_token) {
-      //like the blog
-      setLikedByUser((preVal) => !preVal);
+      if (likePending) return;
+      const wasLiked = islikedByUser;
+      const nextLiked = !wasLiked;
+      setLikePending(true);
+      setLikedByUser(nextLiked);
+      setBlog((currentBlog) => ({
+        ...currentBlog,
+        activity: {
+          ...currentBlog.activity,
+          total_likes: Math.max(0, (currentBlog.activity?.total_likes || 0) + (nextLiked ? 1 : -1)),
+        },
+      }));
 
-      !islikedByUser ? total_likes++ : total_likes--;
-
-      setBlog({ ...blog, activity: { ...activity, total_likes } });
-
-      axios
-        .post(
+      try {
+        const { data } = await axios.post(
           import.meta.env.VITE_SERVER_DOMAIN + "/like-blog",
-          { _id, islikedByUser },
+          { _id, islikedByUser: wasLiked },
           {
             headers: {
               Authorization: `Bearer ${access_token}`,
             },
           }
-        )
-        .then(({ data }) => {
-          console.log(data);
-        })
-        .catch((err) => {
-          console.log(err);
-        });
+        );
+        setLikedByUser(Boolean(data.liked_by_user));
+      } catch (error) {
+        setLikedByUser(wasLiked);
+        setBlog((currentBlog) => ({
+          ...currentBlog,
+          activity: {
+            ...currentBlog.activity,
+            total_likes: Math.max(0, (currentBlog.activity?.total_likes || 0) + (wasLiked ? 1 : -1)),
+          },
+        }));
+        toast.error(error.response?.data?.error || "Could not update your like. Please try again.");
+      } finally {
+        setLikePending(false);
+      }
     } else {
       // not logged in
       toast.error("Please signin to like this blog");
@@ -94,6 +108,7 @@ const BlogInteraction = () => {
         <div className="flex gap-2 md:gap-3 items-center">
           <button
             onClick={handleLike}
+            disabled={likePending}
             className={
               "w-9 h-9 md:w-10 md:h-10 rounded-full flex items-center justify-center " +
               (islikedByUser ? "bg-red/20 text-red" : "bg-grey/80")

@@ -35,27 +35,28 @@ const CommentField = ({ action, index = undefined, replyingTo = undefined, setRe
 
             data.commented_by = { personal_info: { username, profile_img, fullname } }
 
-            let newCommentArr;
+            let newCommentArr = [...commentsArr];
 
             if(replyingTo){
-                
-                commentsArr[index].children.push(data._id);
+                const parentComment = newCommentArr[index];
 
-                data.childrenLevel = commentsArr[index].childrenLevel + 1;
+                data.childrenLevel = parentComment.childrenLevel + 1;
                 data.parentIndex = index;
 
-                commentsArr[index].isReplyLoaded = true;
+                newCommentArr[index] = {
+                    ...parentComment,
+                    children: [...(parentComment.children || []), data._id],
+                    isReplyLoaded: true,
+                };
 
-                commentsArr.splice(index + 1, 0, data);
-
-                newCommentArr = commentsArr
+                newCommentArr.splice(index + 1, 0, data);
 
                 setReplying(false);
 
             } else {
                 data.childrenLevel = 0;
 
-                newCommentArr = [ data, ...commentsArr ];
+                newCommentArr = [ data, ...newCommentArr ];
             }
 
             let parentCommentIncrementval = replyingTo ? 0 : 1;
